@@ -1,0 +1,26 @@
+.performance-meter:not([hidden]) {
+  display:inline-flex; align-items:center; gap:10px;
+  color:#bdcac8; font:500 10px/1.35 "IBM Plex Mono",monospace;
+  letter-spacing:.015em; font-variant-numeric:tabular-nums;
+  white-space:nowrap; pointer-events:none; text-shadow:0 1px 3px #050809;
+}
+.performance-meter span + span { border-left:1px solid #d7ede244; padding-left:10px; }
+.performance-meter b { display:inline-block; min-width:3ch; text-align:right; font-size:12px; color:#a4ebcb; }
+.performance-meter b.fair { color:#ffc57f; }
+.performance-meter b.poor { color:#ff917d; }
+.connection .performance-meter { margin-left:8px; }
+#camera-feed .performance-meter { float:right; margin:10px; padding:5px 9px; background:#050f11bf; border-radius:4px; }
+@media (max-width:850px), (max-height:500px) {
+  .connection:has(.performance-meter:not([hidden])) #connection-label { display:none; }
+  .performance-meter:not([hidden]) { font-size:9px; gap:6px; }
+  .performance-meter span + span { padding-left:6px; }
+  .performance-meter b { font-size:10px; }
+  .connection .performance-meter { margin-left:4px; }
+}
+@media (max-width:470px) {
+  .top-rail:has(.performance-meter:not([hidden])) .room-chip span,
+  .top-rail:has(.performance-meter:not([hidden])) .wordmark span + span { display:none; }
+  .connection .performance-meter:not([hidden]) { flex-direction:column; align-items:start; gap:1px; }
+  .connection .performance-meter span + span { padding:0; border:0; }
+  .connection .performance-meter span:first-child { word-spacing:1ch; }
+}

@@ -1,0 +1,11 @@
+copias/
+node_modules/
+frontend/dist/
+backend/dist/
+.env
+.env.*
+!.env.example
+frontend/.env.local
+backend/.env.local
+/*.zip
+.vercel/

@@ -1,0 +1,19 @@
+{
+  "name": "pasillo-ciego",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "audio:build": "node scripts/prepare-audio.mjs",
+    "test": "tsx --test tests/game.test.mjs",
+    "dev": "concurrently -k -n SERVER,WEB -c red,cyan \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "concurrently": "^9.1.2"
+  }
+}

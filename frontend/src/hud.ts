@@ -1,0 +1,399 @@
+import { JAM_COOLDOWN, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, LOCKS, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
+import { $, drawIcons, isTouch, shell } from "./dom";
+import { getScene } from "./runtime";
+import { items, itemOrder, ownedItems, itemAction } from "./inventory";
+import { state } from "./state";
+import type { InteractionTarget } from "./state";
+import type { GamePhase, PlayerView, Role, RoomView } from "./types";
+
+let lastToastTimer = 0;
+let fearTimer = 0;
+
+export { PICKUP_LABELS };
+
+export function setText(element: HTMLElement, value: string): void {
+  if (element.textContent !== value) element.textContent = value;
+}
+
+export function safeText(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]!);
+}
+
+export function showToast(message: string, duration = 2800): void {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("visible");
+  window.clearTimeout(lastToastTimer);
+  lastToastTimer = window.setTimeout(() => toast.classList.remove("visible"), duration);
+}
+
+export function showFear(message: string): void {
+  setText($("#fear-copy"), message);
+  const flash = $("#fear-flash");
+  flash.classList.remove("visible");
+  void flash.offsetWidth;
+  flash.classList.add("visible");
+  getScene().triggerFear();
+  window.clearTimeout(fearTimer);
+  shell.classList.add("scaring");
+  fearTimer = window.setTimeout(() => {
+    flash.classList.remove("visible");
+    shell.classList.remove("scaring");
+  }, SCARE_MS);
+}
+
+export function updateConnection(isConnected: boolean): void {
+  state.connected = isConnected;
+  shell.classList.toggle("reconnecting", !isConnected && !!state.room);
+  setText($("#connection-label"), isConnected ? "SERVIDOR EN LÍNEA" : "SIN CONEXIÓN");
+  document.querySelector(".connection")?.classList.toggle("offline", !isConnected);
+  $<HTMLButtonElement>("#solo").disabled = !isConnected || state.room !== null;
+  $<HTMLButtonElement>("#create-room").disabled = !isConnected || state.room !== null;
+  $<HTMLButtonElement>("#join-room").disabled = !isConnected || state.room !== null;
+}
+
+export function setPauseOverlay(paused: boolean): void {
+  $("#pause-overlay").hidden = !paused;
+  if (!paused) return;
+  const practice = state.room?.practice;
+  setText($("#pause-title"), practice ? "EN PAUSA" : "MENÚ DE PARTIDA");
+  setText($("#pause-note"), practice ? "Práctica · " + PRACTICE_LEVELS[practice].label + " · El tiempo se ha detenido." : "La partida en línea sigue en curso.");
+  setText($("#pause-tip"), state.me?.role==="monster"
+    ? "Sigue las pisadas. Usa el apagón antes de que te iluminen y corre en la oscuridad."
+    : "La luz detiene al celador 2 s. Revisa el diario (J) para encontrar los informes y activar el generador.");
+}
+
+export function setTabletOverlay(open: boolean): void {
+  $("#tablet-overlay").hidden = !open;
+  if (open) {
+    $("#toast").classList.remove("visible");
+    setText($("#tablet-battery"), state.me?.caught ? "OBS" : Math.ceil(state.me?.battery ?? 0)+"%");
+  }
+  shell.classList.toggle("tablet-on", open);
+}
+
+export function setCameraZoom(zoom: boolean): void {
+  state.zoom = zoom;
+  getScene().setZoom(zoom,!state.tabletOpen);
+  $("#camera-zoom").setAttribute("aria-pressed",String(zoom));
+}
+
+export function updateSignal(){
+  const broken = state.room?.broken??[];
+  $("#signal").hidden=!broken.includes(state.tabletCam);
+  $("#tablet-overlay").classList.toggle("offline",!$("#signal").hidden);
+  document.querySelectorAll("#camera-list button").forEach((btn,i)=>btn.classList.toggle("broken",broken.includes(i)));
+}
+
+export function selectCamera(index: number): void {
+  const count = SECURITY_CAMERAS.length;
+  state.tabletCam = (index+count)%count;
+  state.pan = state.tilt = 0;
+  setCameraZoom(false);
+  updateSignal();
+  const cam = SECURITY_CAMERAS[state.tabletCam];
+  setText($("#tablet-cam-label"),cam.label);
+  setText($("#tablet-floor"),(cam.x >= LANDING ? "P2" : "P1")+"  /  CAM 0"+(state.tabletCam+1));
+  document.querySelectorAll("#camera-list button").forEach((button,i)=>
+    button.setAttribute("aria-pressed", String(i===state.tabletCam)));
+}
+
+export function setEndScreen(phase: GamePhase, message: string, report: TurnReport): void {
+  const monster = state.me?.role === "monster";
+  const win = monster ? phase === "lost" : phase === "won";
+  setText($("#end-result"), win ? "VICTORIA" : "DERROTA");
+  setText($("#end-title"), monster ? win ? "NADIE ESCAPÓ" : "SE TE ESCAPARON" : win ? "A SALVO" : "FIN DEL TURNO");
+  setText($("#end-copy"), message);
+  const stats = $("#turn-report");
+  stats.replaceChildren();
+  const time = Math.floor(report.seconds / 60) + ":" + String(report.seconds % 60).padStart(2,"0");
+  for (const [key,value] of [["Duración",time],["Objetos",report.collected],["Curas",report.heals],["Sustos",report.scares]]) {
+    const group=document.createElement("div");
+    const term=document.createElement("dt"), count=document.createElement("dd");
+    term.textContent=String(key); count.textContent=String(value);
+    group.append(term,count);
+    stats.append(group);
+  }
+  $("#replay").hidden = !state.room?.practice;
+  setText($("#replay"), win ? "JUGAR DE NUEVO" : "REINTENTAR");
+  $("#end-screen").hidden = false;
+}
+
+export function pointToSignal(now: number): void {
+  const {signal,me,room,pos} = state;
+  const marker = $("#team-signal");
+  if (!signal || !room || !me || state.tabletOpen || me.caught || now >= signal.until) {
+    if (!marker.hidden) marker.hidden = true;
+    return;
+  }
+  const sender = room.players.find(p=>p.id===signal.from);
+  const help=signal.kind==="help";
+  if (!sender || sender.caught || (help && !sender.injured) ||
+      (signal.pickupId && !room.pickups.some(p=>p.id===signal.pickupId))) {
+    state.signal=undefined;
+    marker.hidden=true;
+    return;
+  }
+  const x=help ? sender.x ?? signal.x : signal.x;
+  const z=help ? sender.z ?? signal.z : signal.z;
+  const dx=x-pos.x, dz=z-pos.z;
+  const level=(v:number)=>v>=LANDING?"P2":v<WEST_EDGE?"Sótano":"P1";
+  const floor=level(x)===level(pos.x)?"":" · "+level(x);
+  const name=sender===me?"Tú":sender.name;
+  const label=signal.kind==="help"?"Ayuda":signal.kind==="meet"?"Reunión":PICKUP_LABELS[signal.kind];
+  const meters=Math.round(Math.hypot(dx,dz));
+  if (marker.hidden) marker.hidden=false;
+  marker.classList.toggle("help",help);
+  const arrow = $("#team-signal svg");
+  arrow.style.visibility=meters<1?"hidden":"";
+  arrow.style.transform="rotate("+wrapAngle(state.yaw-yawTo(dx,dz))+"rad)";
+  setText($("#team-signal span"),name+" · "+label+floor+(meters?" · "+meters+" m":""));
+}
+
+export function updateRadar(now: number): void {
+  const ring = $("#sound-radar");
+  const {me,room,pos} = state;
+  let direction = state.sound.yaw;
+  let level = now < state.sound.until ? "noise" : "";
+  if (me?.role === "survivor" && level) {
+    const d=state.sound.distance??Infinity;
+    level=d<=5?"near":d<=11?"mid":d<22?"far":"";
+  }
+  if (!me || me.caught || me.respawning || state.tabletOpen) level = "";
+  if (ring.dataset.level !== level) ring.dataset.level = level;
+  if (level) $("#bearing-arrow").style.transform = "rotate("+wrapAngle(state.yaw-direction)+"rad)";
+}
+
+export function renderLobby(next: RoomView, localId: string | undefined): void {
+  $("#setup-screen").hidden = false;
+  $("#lobby-panel").hidden = false;
+  $("#game-hud").hidden = true;
+  $("#lobby-code").textContent = next.code;
+  $("#lobby-list").innerHTML = next.players.map((player, index) => `
+    <div class="lobby-person"><span class="person-index">0${index + 1}</span><b>${safeText(player.name)}</b><span class="ready-mark">${player.id === next.hostId ? "ANFITRIÓN" : "CONECTADO"}</span></div>
+  `).join("");
+  const isHost = next.hostId === localId;
+  $<HTMLButtonElement>("#start-game").disabled = !isHost;
+  setText($("#start-game span"), next.players.length === 1 ? "PRACTICAR SOLO" : "EMPEZAR PARTIDA");
+  setText($("#waiting-note"), next.players.length < 2 ? "Practica contra el celador o espera a tus amigos." : isHost ? `${next.players.length} en sala · el rol se asigna al azar.` : "Esperando a que el anfitrión empiece.");
+}
+
+export function applyRoleLayout(role: Role): void {
+  const roleStamp = $("#role-stamp");
+  roleStamp.dataset.role = role;
+  roleStamp.innerHTML = role === "monster" ? `<i data-lucide="flame"></i><span>EL MONSTRUO</span>` : `<i data-lucide="users"></i><span>SUPERVIVIENTE</span>`;
+  roleStamp.classList.toggle("monster-role", role === "monster");
+  drawIcons();
+  $("#objective").innerHTML = role === "monster" ? `SIGUE EL RUIDO <b>NO DEJES QUE ESCAPEN</b>` : "";
+  $("#desktop-controls").innerHTML = role === "monster" ? `<span>WASD MOVER</span><span>SHIFT ENCARRE</span><span>F FURIA</span><span>R INTERFERENCIA</span><span>Q ASUSTAR</span><span>Z / U ASOMARSE</span><span>E REGISTRAR</span>` : `<span>WASD MOVER</span><span>SHIFT CORRER</span><span>C AGACHARSE</span><span>E INTERACTUAR</span><span>ESPACIO SALTAR</span><span>RUEDA CAMBIAR OBJETO</span>`;
+  document.querySelector<HTMLElement>(".action-controls")!.hidden = false;
+  $("#parts-held").hidden = true;
+  $("#progress-parts").hidden = $("#route-hint").hidden = role === "monster";
+  $("#signal-button").hidden = true;
+  $("#inventory").hidden = $("#use-button").hidden = role === "monster";
+  $("#give-button").hidden = true;
+  $("#crouch-button").hidden = role === "monster";
+  document.querySelector<HTMLElement>(".battery-chip")!.hidden = role === "monster";
+  document.querySelector<HTMLElement>(".lives-chip")!.hidden = role === "monster";
+  $("#vault-button").hidden = role === "monster";
+  $("#sprint-button").hidden = !isTouch && role !== "monster";
+  $("#rage-button").hidden = role !== "monster";
+  $("#jam-button").hidden = role !== "monster";
+  $("#scare-button").hidden = role !== "monster";
+  $<HTMLButtonElement>("#sprint-button").title = role === "monster" ? "Encarre (Shift)" : "Correr";
+  getScene().setRole(role);
+}
+
+export function updateVitals(me: PlayerView): void {
+  setText($("#lives-value"), `${me.lives}/${MAX_LIVES}`);
+  $("#lives-value").classList.toggle("low", me.lives <= 1);
+  if (state.tabletOpen) {
+    setText($("#tablet-battery"),me.caught?"OBS":Math.ceil(me.battery)+"%");
+    $("#tablet-battery").classList.toggle("low", me.battery<20);
+  }
+  setText($("#battery-value"), `${Math.ceil(me.battery)}%`);
+  $(".battery-chip").classList.toggle("low", me.battery <= 15);
+  $("#battery-fill").style.transform = `scaleX(${me.battery / 100})`;
+}
+
+export function updateStatus(me: PlayerView, room: RoomView): void {
+  const carriedById = me.carriedBy;
+  const carryingId = me.carrying;
+  const carrier = carriedById ? room.players.find((player) => player.id === carriedById) : undefined;
+  const carried = carryingId ? room.players.find((player) => player.id === carryingId) : undefined;
+  let status = "";
+  if (me.caught) status = "SIN VIDAS · ESPERA A QUE TERMINE LA PARTIDA";
+  else if (me.safe) status = "REAPARICIÓN SEGURA · EL MONSTRUO NO PUEDE ASUSTARTE";
+  else if (me.hidden) status = me.hideKind === "bed" ? "ESCONDIDO BAJO LA CAMA · E PARA SALIR" : "ESCONDIDO EN EL ARMARIO · E PARA SALIR";
+  else if (me.carriedBy) status = `${carrier?.name ?? "Alguien"} TE ESTÁ LLEVANDO · ESPERA`;
+  else if (me.carrying) status = `LLEVANDO A ${carried?.name ?? "ALGUIEN"} · -20% VELOCIDAD · E PARA DEJAR`;
+  else if (me.exhausted) status="SIN ALIENTO · RECUPERA FUERZAS";
+  else if (me.injured) status = me.medkits ? "TOBILLO TORCIDO · BOTIQUÍN (H)" : room.practice ? "TOBILLO TORCIDO · BUSCA UN BOTIQUÍN" : isTouch ? "TOBILLO TORCIDO · TOCA AYUDA" : "TOBILLO TORCIDO · PIDE AYUDA (T)";
+  else if (me.role === "monster" && room.monsterStunned) status = "LA LUZ TE PARALIZA";
+  else if (me.role === "monster" && room.monsterDashing) status = "ENCARRE ACTIVO · CORRES EN CUATRO PATAS";
+  else if (me.role === "monster" && room.flashlightJammed) status = room.flashlightFlicker ? "INTERFERENCIA · OCHO PARPADEOS ANTES DEL APAGÓN" : "INTERFERENCIA ACTIVA · LINTERNAS APAGADAS";
+  else if (room.flashlightDisabled) status = "INTERFERENCIA · TU LINTERNA SE APAGÓ";
+  else if (room.flashlightJammed) status = "INTERFERENCIA · LA LINTERNA PARPADEA";
+  else if (me.role === "survivor" && me.battery <= 0) status = "SIN CARGA · BUSCA UNA BATERÍA";
+  else if (me.role === "survivor" && room.monsterStunned && !me.hidden) status = "CELADOR INMOVILIZADO";
+  else if (me.role === "survivor" && me.battery <= 15) status = "BATERÍA BAJA";
+  const statusLine = $("#status-line");
+  statusLine.hidden = status === "";
+  setText(statusLine, isTouch ? status.replace("E PARA SALIR", "TOCA LA MANO PARA SALIR").replace("E PARA DEJAR", "TOCA LA MANO PARA DEJAR").replace("BOTIQUÍN (H)", "ELIGE BOTIQUÍN Y TOCA CURARTE") : status);
+}
+
+export function updateInteractionPrompt(target: InteractionTarget | null): void {
+  const prompt = $("#interaction-prompt");
+  prompt.hidden = !target;
+  prompt.classList.toggle("far", Boolean(target && !target.reachable));
+  if (target) {
+    $("#interaction-key").textContent = isTouch ? ({ SPACE: "↑", Q: "ATAQUE", E: "MANO" } as const)[target.action] : target.action === "SPACE" ? "ESPACIO" : target.action === "Q" ? "Q" : "E";
+    setText($("#interaction-label"), target.reachable ? target.label : `${target.label} · ${target.distance.toFixed(1)} m`);
+  }
+  $<HTMLButtonElement>("#interact-button").classList.toggle("contextual", Boolean(target?.reachable && target.action === "E"));
+  $<HTMLButtonElement>("#vault-button").classList.toggle("contextual", Boolean(target?.reachable && target.action === "SPACE"));
+  $<HTMLButtonElement>("#scare-button").classList.toggle("contextual", Boolean(target?.reachable && target.action === "Q"));
+}
+
+const controlNames: Record<string,string> = {
+  signal:"Señalar",give:"Dar",use:"Usar",crouch:"Agachar",
+  rage:"Furia",interact:"Mano",jam:"Apagón",scare:"Asustar",sprint:"Correr",vault:"Saltar",
+};
+
+export function initControls(): void {
+  for (const [key,name] of Object.entries(controlNames)) {
+    const button = $<HTMLButtonElement>("#"+key+"-button");
+    const label = document.createElement("span");
+    label.className = "action-name";
+    label.textContent = name;
+    const timer = document.createElement("b");
+    timer.className = "action-time";
+    button.append(label,timer);
+  }
+  const key = document.createElement("kbd");
+  key.className="key-label";
+  $("#signal-button").append(key);
+  if (isTouch) $(".action-controls").append($("#sprint-button"),$("#vault-button"),$("#use-button"));
+  else $(".action-controls").append($("#sprint-button"));
+}
+
+function control(id: string, enabled: boolean, ms=0, total=1, name=controlNames[id]): void {
+  const selector = "#"+id+"-button";
+  const button = $<HTMLButtonElement>(selector);
+  const cooling = ms>0;
+  if (button.disabled !== (!enabled || cooling)) button.disabled = !enabled || cooling;
+  button.classList.toggle("cooling",cooling);
+  setText($(selector+" .action-name"),name);
+  const seconds = cooling ? (ms>1000 ? Math.ceil(ms/1000) : (Math.ceil(ms/100)/10).toFixed(1))+"s" : "";
+  setText($(selector+" .action-time"),seconds);
+  if (cooling) button.style.setProperty("--progress",Math.round((1-ms/total)*100)+"%");
+  const title = name + (cooling ? " · "+seconds : "");
+  if (button.getAttribute("aria-label")!==title) button.setAttribute("aria-label",title);
+}
+
+export function updateInventory(me: PlayerView, room: RoomView, friend: boolean): void {
+  const owned = ownedItems(me);
+  if (!owned.includes(state.selectedItem)) state.selectedItem = "flashlight";
+  const selected = state.selectedItem;
+  for (const id of itemOrder) {
+    const slot = $("#slot-" + id);
+    const index = owned.indexOf(id);
+    if (slot.hidden !== (index < 0)) slot.hidden = index < 0;
+    const icon = $("#use-" + id);
+    if (icon.hidden !== (id !== selected)) icon.hidden = id !== selected;
+    if (index < 0) continue;
+    const pressed = String(id === selected);
+    if (slot.getAttribute("aria-pressed") !== pressed) slot.setAttribute("aria-pressed", pressed);
+    setText($("#slot-" + id + " kbd"), String(index + 1));
+    const count = id === "flare" ? me.flares : id === "medkit" ? me.medkits : 0;
+    setText($("#slot-" + id + " b"), count ? "×" + count : "");
+  }
+  $("#slot-flashlight").classList.toggle("lit", state.flashlightOn && me.battery > 0 && !room.flashlightDisabled && !me.hidden && !me.activity);
+  const action = itemAction(selected, me, state.flashlightOn, room.flashlightDisabled, friend);
+  const free = !me.activity && !me.caught && !me.respawning && !me.carriedBy && !me.hidden &&
+    !state.tabletOpen && !state.paused && !state.vault;
+  control("use", free && action.enabled, selected === "flare" ? room.flareReadyIn : 0, 4000, action.name);
+  const title = items[selected].name + " · " + action.name;
+  if ($("#use-button").title !== title) $("#use-button").title = title;
+  // Un herido puede optar por entregar su botiquín en vez de usarlo.
+  const showGive = selected === "medkit" && me.injured && room.players.length >= 3;
+  if ($("#give-button").hidden === showGive) $("#give-button").hidden = !showGive;
+  if (showGive) control("give", free && friend && !me.carrying);
+}
+
+export function updateControls(me: PlayerView, room: RoomView, canJump: boolean): void {
+  const target = state.currentTarget;
+  const monster = me.role==="monster";
+  const active = !me.activity && !me.caught && !me.respawning && !me.carriedBy && !state.tabletOpen && !state.paused;
+  const free = active && !me.hidden && !state.vault;
+  const ready = free && !(monster && room.monsterStunned);
+  const doorId=target?.kind==="door" ? target.obstacle?.id : undefined;
+  const card=doorId && LOCKS[doorId];
+  const unavailable=(!!doorId && !monster && room.blocked.includes(doorId)) ||
+    (!!card && !room.cards.includes(card));
+  const usable = !unavailable && active && !!target?.reachable && target.action==="E" && (!monster || !room.monsterStunned);
+  const verb = usable && target ? target.label.split(" ")[0] : controlNames.interact;
+  control("interact",usable,0,1,verb === "Esconderse" ? "Ocultar" : verb === "Registrar" ? "Revisar" : verb);
+  control("sprint",ready && !me.exhausted && !me.injured,monster?room.monsterDashReadyIn:0,9000,monster?"Impulso":"Correr");
+  if (monster) {
+    control("rage",ready && room.shift.exitIn>=0 && !room.rageUsed,room.rageIn,8000);
+    setText($("#objective"),room.rageIn ? "FURIA · "+Math.ceil(room.rageIn/1000)+" s" :
+      room.shift.exitIn>=0 && !room.rageUsed ? "FURIA DISPONIBLE" : "IMPIDE LA HUIDA");
+    control("scare",ready && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,2600);
+    control("jam",free,room.monsterJamReadyIn,JAM_COOLDOWN);
+  } else {
+    const team = !room.practice && room.players.length >= 3;
+    const signal = $("#signal-button");
+    if (signal.hidden === team) signal.hidden = !team;
+    if (team) setText($("#signal-button .key-label"), isTouch ? "" : "T");
+    if (team) control("signal", !me.activity && !me.caught && !me.respawning && !state.paused,
+      Math.max(0,state.signalReady-performance.now()),2500,me.injured?"Ayuda":target?.pickupId?"Marcar":"Reunir");
+    control("vault",free && canJump,0,1,target?.label.startsWith("Deslizar")?"Bajar":"Saltar");
+    control("crouch",free);
+  }
+  $("#energy").hidden=monster || me.stamina>=100;
+  $<HTMLProgressElement>("#energy progress").value=me.stamina;
+  $("#energy").classList.toggle("empty",me.exhausted);
+  $("#activity").hidden=!me.activity;
+  if(me.activity){
+    setText($("#activity span"),({push:"Empujando mueble",breach:"Derribando puerta",camera:monster?"Rompiendo cámara":"Reparando cámara"})[me.activity.kind]);
+  }
+  const upstairs = state.pos.x >= LANDING;
+  const ward = wardAt(state.pos.x,state.pos.z);
+  const level = state.pos.x<WEST_EDGE?"−1  ·  SERVICIOS":ward ? roomName(ward).toUpperCase() : upstairs ? "02  ·  CIRUGÍA" :
+    state.pos.x>BASE_EDGE ? "ESCALERAS" : "01  ·  URGENCIAS";
+  setText($("#level-name"),level);
+  if (!monster) {
+    const {panel} = room;
+    const found = {...panel};
+    for (const p of room.players) for (const k of PARTS) found[k] += p.parts[k];
+    const own = PARTS.filter(k=>me.parts[k]).map(k=> k==="switch" ? "Switch ×"+me.parts[k] : k==="cable" ? "Cable" : "Palanca");
+    const bag = $("#parts-held");
+    for(const key of room.cards) own.push(key==="blue"?"Azul":"Ámbar");
+    bag.hidden = !own.length;
+    setText(bag, "Llevas " + own.join(" · "));
+    const ready = room.shift.exitIn>=0;
+    const bars=$("#progress-parts").children;
+    const installed=panel.lever+panel.cable+panel.switch;
+    const total=found.lever+found.cable+found.switch;
+    for(let i=0;i<bars.length;i++){
+      const color=i<installed?"installed":i<total?"found":"";
+      if(bars[i].className!==color) bars[i].className=color;
+    }
+    const survivors=room.players.filter(p=>p.role==="survivor" && !p.caught);
+    const atExit=ready ? survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
+      Math.hypot(p.x-EXIT_POINT.x,p.z-EXIT_POINT.z)<EXIT_RADIUS).length : 0;
+    setText($("#objective"), ready ? "EN LA SALIDA  "+atExit+"/"+survivors.length :
+      "Palanca "+found.lever+"/1 · Cable "+found.cable+"/1 · Switch "+found.switch+"/3");
+    const [a,b]=room.shift.notes;
+    const hint = ready ? (room.shift.exitIn>0?"Regresa a Urgencias · salida norte":"Reúnanse en la salida") :
+      !me.hasTablet && ward?.id==="w-c1-l"?"Activa las cámaras del equipo":
+      !a && room.cards.includes("blue")?"Registra los cajones de Archivo · 01":
+      !b && room.cards.includes("amber")?"Registra el Laboratorio · 02":
+      !a || !b?"Busca las tarjetas · Diario "+(a||b?"1":"0")+"/2":
+      total<5?"Busca piezas en las habitaciones":
+      state.pos.x<WEST_EDGE?powered(panel)?"Introduce el código en el generador":"Instala las piezas en el generador":
+      "Baja por Mantenimiento o Morgue";
+    setText($("#route-hint"),hint);
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-22T00:00:00.000Z",
+  "title": "Design System: Pasillo Ciego",
+  "extensions": {
+    "colorMeta": {
+      "soot-black": { "role": "neutral", "displayName": "Carbón de fondo", "canonical": "#090b0a" },
+      "charred-metal": { "role": "neutral", "displayName": "Metal carbonizado", "canonical": "#111412" },
+      "corridor-stone": { "role": "neutral", "displayName": "Piedra de pasillo", "canonical": "#252a26" },
+      "ash": { "role": "neutral", "displayName": "Ceniza", "canonical": "#e2e4dd" },
+      "muted-ash": { "role": "neutral", "displayName": "Ceniza media", "canonical": "#9da49b" },
+      "dim-ash": { "role": "neutral", "displayName": "Ceniza tenue", "canonical": "#697169" },
+      "silver": { "role": "neutral", "displayName": "Plata", "canonical": "#aeb8b0" },
+      "ember": { "role": "primary", "displayName": "Brasa", "canonical": "#e17a43" },
+      "ember-bright": { "role": "primary", "displayName": "Brasa viva", "canonical": "#f09a61" },
+      "alert-rust": { "role": "secondary", "displayName": "Óxido de alerta", "canonical": "#b94d35" },
+      "olive-status": { "role": "tertiary", "displayName": "Verde de estado", "canonical": "#90b17f" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Archivo Narrow", "purpose": "Titulares de entrada, códigos de sala y botones de acción." },
+      "body": { "displayName": "IBM Plex Mono", "purpose": "Texto auxiliar y lectura de interfaz." },
+      "label": { "displayName": "IBM Plex Mono", "purpose": "Etiquetas compactas, estados, controles e inventario." }
+    },
+    "shadows": [
+      { "name": "entry-panel", "value": "0 18px 55px rgba(0, 0, 0, .38)", "purpose": "Separar el formulario de entrada del escenario." },
+      { "name": "status-online", "value": "0 0 10px rgba(144, 177, 127, .45)", "purpose": "Halo del estado de conexión disponible." },
+      { "name": "status-alert", "value": "0 0 10px rgba(185, 77, 53, .42)", "purpose": "Halo del estado de conexión sin conexión." },
+      { "name": "objective-readability", "value": "0 1px 5px #000", "purpose": "Mantener legible el objetivo sobre la escena 3D." }
+    ],
+    "motion": [
+      { "name": "state-standard", "value": ".18s ease", "purpose": "Hover de botones y transiciones de borde/color." },
+      { "name": "hud-response", "value": ".15s ease", "purpose": "Respuesta breve de controles y nivel de batería." },
+      { "name": "toast-enter", "value": ".22s ease", "purpose": "Aparición y desplazamiento corto de avisos." },
+      { "name": "reduced-motion", "value": "transition-duration: .01ms; animation-duration: .01ms", "purpose": "Reducir movimiento cuando el sistema lo solicita." }
+    ],
+    "breakpoints": [
+      { "name": "mobile-layout", "value": "820px" },
+      { "name": "compact-mobile-height", "value": "max-height: 740px" },
+      { "name": "compact-desktop-height", "value": "max-height: 680px and min-width: 821px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal para crear una sala o comenzar la partida.",
+      "html": "<button class=\"action-button action-primary\" type=\"button\">ABRIR SALA</button>",
+      "css": ".action-button { min-height: 44px; padding: 0 16px; border: 1px solid #e17a43; border-radius: 0; font-family: 'Archivo Narrow', Impact, sans-serif; font-size: 15px; font-weight: 700; letter-spacing: .06em; transition: background .18s ease, color .18s ease, border-color .18s ease; } .action-primary { background: #e17a43; color: #171612; } .action-primary:hover:not(:disabled) { border-color: #f09a61; background: #f09a61; }"
+    },
+    {
+      "name": "Room Code Field",
+      "kind": "input",
+      "refersTo": "input-room",
+      "description": "Entrada de nombre o código dentro del panel de acceso.",
+      "html": "<input class=\"room-code-field\" aria-label=\"Código de sala\" placeholder=\"CÓDIGO\" />",
+      "css": ".room-code-field { width: 100%; height: 42px; padding: 0 12px; border: 1px solid rgba(202, 211, 199, .3); border-radius: 0; background: rgba(6, 8, 7, .7); color: #e2e4dd; font: 400 11px/1.75 'IBM Plex Mono', monospace; letter-spacing: .16em; } .room-code-field:focus-visible { outline: 2px solid #f09a61; outline-offset: 3px; }"
+    },
+    {
+      "name": "Role Stamp",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Identifica el rol de superviviente o monstruo en el HUD.",
+      "html": "<div class=\"role-stamp\"><span>SOBREVIVIENTE</span></div>",
+      "css": ".role-stamp { display: flex; align-items: center; gap: 9px; width: fit-content; padding: 7px 10px; border: 1px solid rgba(207, 216, 204, .34); background: rgba(9, 12, 10, .78); color: #aeb8b0; font: 400 9px 'IBM Plex Mono', monospace; letter-spacing: .1em; } .role-stamp.monster-role { border-color: rgba(225, 122, 67, .7); color: #f09a61; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "El pasillo carbonizado",
+    "overview": "Pasillo Ciego trata el hospital como un lugar jugable, no como un cartel de terror. La vista 3D ocupa toda la pantalla y la interfaz se posa sobre ella como instrumental de emergencia: compacta, direccional y subordinada a la lectura del entorno. Luz, sonido y presencia del monstruo son señales de juego, no adornos.\n\nLa escena combina superficies negras y cerámicas apagadas con reflejos metálicos fríos y pequeños focos de brasa. La misma lógica pasa al HUD: texto condensado y monoespaciado, líneas finas, paneles translúcidos y el naranja reservado para acciones urgentes, peligro y orientación. El escenario y sus texturas se construyen proceduralmente con Three.js y canvas; no hay imágenes raster de producción.",
+    "keyCharacteristics": [
+      "Escenario 3D oscuro a pantalla completa con capas de interfaz discretas.",
+      "Contraste frío de ceniza y plata contra señales cálidas de brasa.",
+      "Tipografía técnica y compacta para lectura rápida durante la partida."
+    ],
+    "rules": [
+      { "name": "La regla de la brasa", "body": "Reserva los tonos cálidos para acciones, amenaza y estados que requieren atención; la información ordinaria permanece en la escala fría de ceniza.", "section": "colors" },
+      { "name": "La regla de lectura periférica", "body": "Mantén datos de juego breves y compactos; no lleves el display condensado a párrafos ni uses las etiquetas como sustituto de texto explicativo necesario.", "section": "typography" }
+    ],
+    "dos": [
+      "Do mantener el escenario de viewport completo como primer plano de la experiencia.",
+      "Do usar la ceniza para lectura ordinaria y reservar la brasa para acciones, peligro y foco.",
+      "Do conservar paneles compactos, translúcidos y de bordes rectos.",
+      "Do reorganizar el HUD para controles táctiles y respetar safe-area-inset.",
+      "Do usar Archivo Narrow para display e IBM Plex Mono para interfaz y datos."
+    ],
+    "donts": [
+      "Don't oscurecer o cubrir el centro de la vista con paneles persistentes.",
+      "Don't convertir todos los estados en acentos cálidos; conexión y confirmación usan verde apagado.",
+      "Don't aplicar radios redondeados a botones, campos o paneles; las formas circulares quedan para joystick y radar.",
+      "Don't introducir una estética de tarjetas claras o sombras elevadas en toda la interfaz."
+    ]
+  }
+}

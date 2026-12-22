@@ -1,0 +1,209 @@
+{
+  "quick": {
+    "title": "Footsteps_Quick.wav",
+    "url": "https://cdn.freesound.org/previews/368/368833_6790631-hq.mp3",
+    "creator": "georgisound",
+    "duration": 12732,
+    "foreign_landing_url": "https://freesound.org/people/georgisound/sounds/368833",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "step": {
+    "title": "footsteps.wav",
+    "url": "https://cdn.freesound.org/previews/30/30151_95609-hq.mp3",
+    "creator": "UncleSigmund",
+    "duration": 12000,
+    "foreign_landing_url": "https://freesound.org/people/UncleSigmund/sounds/30151",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "creak": {
+    "title": "Door - Creak 02.wav",
+    "url": "https://cdn.freesound.org/previews/219/219492_4056007-hq.mp3",
+    "creator": "JarredGibb",
+    "duration": 1396,
+    "foreign_landing_url": "https://freesound.org/people/JarredGibb/sounds/219492",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "open": {
+    "title": "Wooden door creaking",
+    "url": "https://cdn.freesound.org/previews/367/367052_6090639-hq.mp3",
+    "creator": "TheBuilder15",
+    "duration": 3384,
+    "foreign_landing_url": "https://freesound.org/people/TheBuilder15/sounds/367052",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "hinge": {
+    "title": "Spring Loaded Metal Door Creak Open Close 02",
+    "url": "https://cdn.freesound.org/previews/429/429130_4437257-hq.mp3",
+    "creator": "leonelmail",
+    "duration": 9522,
+    "foreign_landing_url": "https://freesound.org/people/leonelmail/sounds/429130",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "close": {
+    "title": "Door - Close 03.wav",
+    "url": "https://cdn.freesound.org/previews/219/219495_4056007-hq.mp3",
+    "creator": "JarredGibb",
+    "duration": 1741,
+    "foreign_landing_url": "https://freesound.org/people/JarredGibb/sounds/219495",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "locker": {
+    "title": "Cabinet Door Close",
+    "url": "https://cdn.freesound.org/previews/433/433587_5618682-hq.mp3",
+    "creator": "jackthemurray",
+    "duration": 1714,
+    "foreign_landing_url": "https://freesound.org/people/jackthemurray/sounds/433587",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "slam": {
+    "title": "SFX Door Close Big.wav",
+    "url": "https://cdn.freesound.org/previews/264/264060_2971294-hq.mp3",
+    "creator": "Paul368",
+    "duration": 2310,
+    "foreign_landing_url": "https://freesound.org/people/Paul368/sounds/264060",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "slide": {
+    "title": "metal elevator door close",
+    "url": "https://cdn.freesound.org/previews/432/432495_5067004-hq.mp3",
+    "creator": "gamedog74",
+    "duration": 3370,
+    "foreign_landing_url": "https://freesound.org/people/gamedog74/sounds/432495",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "breath": {
+    "title": "Heavy Breathing",
+    "url": "https://cdn.freesound.org/previews/240/240867_2620659-hq.mp3",
+    "creator": "Shinplaster",
+    "duration": 11389,
+    "foreign_landing_url": "https://freesound.org/people/Shinplaster/sounds/240867",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "pant": {
+    "title": "Heavy Breathing",
+    "url": "https://cdn.freesound.org/previews/163/163383_2943714-hq.mp3",
+    "creator": "Under7dude",
+    "duration": 4270,
+    "foreign_landing_url": "https://freesound.org/people/Under7dude/sounds/163383",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "heart": {
+    "title": "Single Heartbeat Clean HQ_BeatSmith.wav",
+    "url": "https://cdn.freesound.org/previews/22/22440_120830-hq.mp3",
+    "creator": "Lunardrive",
+    "duration": 664,
+    "foreign_landing_url": "https://freesound.org/people/Lunardrive/sounds/22440",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "snarl": {
+    "title": "Monster Growl 01",
+    "url": "https://cdn.freesound.org/previews/188/188026_1900515-hq.mp3",
+    "creator": "Ezcah",
+    "duration": 2925,
+    "foreign_landing_url": "https://freesound.org/people/Ezcah/sounds/188026",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "roar": {
+    "title": "Hybrid Monster Growl",
+    "url": "https://cdn.freesound.org/previews/146/146558_831330-hq.mp3",
+    "creator": "john129pats",
+    "duration": 3092,
+    "foreign_landing_url": "https://freesound.org/people/john129pats/sounds/146558",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "growl": {
+    "title": "Monster growl 10",
+    "url": "https://cdn.freesound.org/previews/416/416044_1738686-hq.mp3",
+    "creator": "giddster",
+    "duration": 2762,
+    "foreign_landing_url": "https://freesound.org/people/giddster/sounds/416044",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "click": {
+    "title": "Light Switch 2.wav",
+    "url": "https://cdn.freesound.org/previews/51/51157_179538-hq.mp3",
+    "creator": "RutgerMuller",
+    "duration": 280,
+    "foreign_landing_url": "https://freesound.org/people/RutgerMuller/sounds/51157",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "off": {
+    "title": "Light Switch Turn Off Sound",
+    "url": "https://cdn.freesound.org/previews/440/440499_4629347-hq.mp3",
+    "creator": "ChrisTutorials",
+    "duration": 360,
+    "foreign_landing_url": "https://freesound.org/people/ChrisTutorials/sounds/440499",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "buzz": {
+    "title": "Light switch fluorescent flickering electric bulb BANFF 190107.flac",
+    "url": "https://cdn.freesound.org/previews/574/574100_97550-hq.mp3",
+    "creator": "TRP",
+    "duration": 20131,
+    "foreign_landing_url": "https://freesound.org/people/TRP/sounds/574100",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "metal": {
+    "title": "Metal Impact",
+    "url": "https://cdn.freesound.org/previews/530/530486_2532248-hq.mp3",
+    "creator": "Rickplayer",
+    "duration": 1790,
+    "foreign_landing_url": "https://freesound.org/people/Rickplayer/sounds/530486",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "clink": {
+    "title": "Metal Impact",
+    "url": "https://cdn.freesound.org/previews/140/140714_367313-hq.mp3",
+    "creator": "j1987",
+    "duration": 351,
+    "foreign_landing_url": "https://freesound.org/people/j1987/sounds/140714",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "crash": {
+    "title": "Heavy Metal Impact 2",
+    "url": "https://cdn.freesound.org/previews/614/614063_11537497-hq.mp3",
+    "creator": "magnuswaker",
+    "duration": 1455,
+    "foreign_landing_url": "https://freesound.org/people/magnuswaker/sounds/614063",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "cloth": {
+    "title": "Jacket/Cloth Rustle 4",
+    "url": "https://cdn.freesound.org/previews/494/494788_4682121-hq.mp3",
+    "creator": "brandondelehoy",
+    "duration": 944,
+    "foreign_landing_url": "https://freesound.org/people/brandondelehoy/sounds/494788",
+    "license": "cc0",
+    "license_version": "1.0"
+  },
+  "bag": {
+    "title": "Clothing rustles",
+    "url": "https://cdn.freesound.org/previews/128/128233_151842-hq.mp3",
+    "creator": "trettfilms",
+    "duration": 8533,
+    "foreign_landing_url": "https://freesound.org/people/trettfilms/sounds/128233",
+    "license": "cc0",
+    "license_version": "1.0"
+  }
+}

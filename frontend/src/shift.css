@@ -1,0 +1,45 @@
+#tools {position:absolute;right:max(18px,env(safe-area-inset-right));top:142px;display:flex;gap:7px;pointer-events:auto;z-index:4}
+#tools button {position:relative;border-radius:50%;width:53px;height:53px;color:#e6efea;display:grid;justify-items:center;align-content:center;gap:2px;border:1px solid #bbcec45c;background:#0c181bd6;backdrop-filter:blur(7px);touch-action:none;font:700 11px "Archivo Narrow",sans-serif;padding:0}
+#tools button:disabled{opacity:.68}
+#tools button:is(.live,:active){background:#19534b;color:white;border-color:#9eeacc}
+#tools svg{width:18px;height:18px}
+#tools kbd {position:absolute;right:-1px;top:-4px;color:#ffca98;font:12px "IBM Plex Mono",monospace;background:#18201f;border-radius:3px;padding:1px 4px}
+#warning{position:absolute;top:24%;left:50%;transform:translateX(-50%);padding:6px 14px;border-top:1px solid #e98154;background:#240e0ccc;color:#ffd8bb;font:700 15px "Archivo Narrow",sans-serif;letter-spacing:.1em;white-space:nowrap}
+#journal{margin:auto;background:linear-gradient(135deg,#1c302f,#101918 70%);color:#edf4ed;border:1px solid #5e7973;border-top:3px solid #efa86d;width:min(425px,94vw);max-height:92dvh;overflow:auto;touch-action:pan-y;padding:24px;font:16px/1.4 "Archivo Narrow",sans-serif;text-align:left;box-shadow:0 25px 80px #0009}
+#journal::backdrop{background:#020808bd;backdrop-filter:blur(4px)}
+#journal form{float:right}
+#journal h2{font:700 34px/1.1 "Archivo Narrow",sans-serif;text-transform:uppercase;margin:7px 0 20px}
+#journal p{color:#c7d1cb;margin:12px 0}
+#journal small,#reports{color:#f5b67e;font:11px/1.4 "IBM Plex Mono",monospace}
+#journal button{background:#233732;color:white;padding:8px 14px;border:1px solid #6a8079;border-radius:4px;cursor:pointer;font:700 17px "Archivo Narrow",sans-serif}
+#journal button:hover,#journal button:focus-visible{border-color:#ffbd8b}
+#reports{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#reports div{padding:10px;background:#0b1514;border-left:2px solid #79b9f0}
+#reports div+div{border-color:#ffc27c}
+#reports b{display:block;font-size:27px;color:#c4eadb}
+#voice-guide{border-top:1px solid #546760}
+#keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
+#keypad div{grid-column:1/-1;display:flex;align-items:center;color:#e4ac76}
+#digits{font:26px "IBM Plex Mono",monospace;letter-spacing:.2em;color:#98ebcb;margin-left:auto}
+#keypad button:last-child{background:#276554}
+#game-shell:not(.touch-device) #tool-Z,#game-shell:not(.touch-device) #tool-U{display:none}
+.touch-device #tools kbd{display:none}
+.touch-device #tools{top:102px;right:12px;max-width:160px;flex-wrap:wrap;justify-content:flex-end;gap:5px}
+.touch-device #tools button{width:48px;height:48px}
+@media(max-height:530px){
+ .touch-device #tools{max-width:min(54vw,375px);top:96px;right:12px}
+ .touch-device #tools button{width:42px;height:42px;font-size:10px}
+ #warning{font-size:12px;top:18%}
+ #journal{padding:12px 20px}
+ #journal h2{font-size:22px;margin:4px 0}
+ #keypad{grid-template-columns:repeat(6,1fr)}
+ #keypad button{padding:5px}
+}
+@media(max-width:550px){#warning{font-size:12px;top:36%}}
+#game-shell:has(#journal[open]) .game-hud{visibility:hidden}
+@keyframes daylight{0%{filter:brightness(.4);transform:scale(1)}60%{filter:brightness(4) saturate(.4)}100%{filter:brightness(1);transform:scale(1.13)}}
+@keyframes emerge{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ #game-shell.escaped canvas{animation:daylight 1.35s ease-out both}
+ #game-shell.escaped #end-screen{animation:emerge .7s .68s both}
+}

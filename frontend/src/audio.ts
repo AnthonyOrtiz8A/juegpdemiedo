@@ -1,0 +1,269 @@
+import { collisionLayout, floorY, hasLineOfSight } from "../../shared/map";
+import { clips, type Clip } from "./audioClips";
+import { state } from "./state";
+import type { RoomView } from "./types";
+
+type Listener = { x:number; z:number; yaw:number; room?:RoomView | null };
+type Position = { x:number; z:number; listener:Listener };
+type Layer = [sound:Clip | Clip[], gain:number, rate?:number, delay?:number];
+
+// Cada fila mezcla una o varias tomas. Las listas anidadas alternan sin repetir.
+const effects = {
+  glass:[["clink",.67,1.28],["crash",.32,1.61,.08],["clink",.28,1.5,.26]],
+  drag:[["drag",.78],["metal",.52,.79,.54]],
+  breath:[["pant1",.52],["pant3",.46,.9,.68]],
+  knock:[["slam",.58,.79],["shut",.5,.8,.29],["slam",.47,.73,.68]],
+  whisper:[["exhale",.61,1.23],["rustle",.4,.62,.2],["gasp",.29,.87,.67]],
+  blackout:[["relay",.82],["electric",.32,.68,.13]],
+  tv:[["flicker",.64],["electric",.43,1.33,.15],["electric",.27,.9,.77]],
+  lift:[["metal",.54,.73],["drag",.61,.62,.25],["crash",.42,.8,1.52]],
+  slam:[["slam",.9],["hinges",.35,.76,.15]],
+  phone:[["clink",.62,1.38],["clink",.62,1.4,.11],["clink",.57,1.4,.22],["clink",.53,1.38,1.02],["clink",.53,1.39,1.13]],
+  alarm:[["relay",.46],["electric",.42,.75,.1],["metal",.38,1.36,.44]],
+  evacuate:[["relay",.76],["roar",.64,.8,.2],["metal",.52,.64,.38]],
+  on: [["on",.48]],
+  off: [["off",.46]],
+  start: [["relay",.45],["electric",.24,.91,.1]],
+  tablet: [["rustle",.32],["on",.24,1.14,.12]],
+  pickup: [[["bag","fabric"],.36],["clink",.24,1.1,.16]],
+  supply: [[["bag","rustle","fabric"],.43]],
+  help: [["relay",.44],["relay",.38,.89,.22]],
+  signal: [["relay",.36,1.1]],
+  panel: [["latch",.55],["relay",.58,1,.18],["electric",.46,1,.28]],
+  injury: [["land",.74,.77],["gasp",.56,1.05,.04]],
+  hide: [["scrape",.31],["rustle",.33,.86,.36]],
+  search: [["latch",.62],["hinges",.46,.9,.09]],
+  vault: [["rustle",.43],["metal",.24,.83,.09]],
+  carry: [["bag",.44,.9],["fabric",.34,.93,.26]],
+  heal: [["off",.29],["scrape",.42,1.19,.12]],
+  jam: [["relay",.58],["flicker",.49,.93,.1]],
+  dash: [["growl",.52,1.18],["scrape",.28,.82]],
+  scare: [["crash",.58,.77],[["roar","snarl","growl"],.93,1.05,.03]],
+  distantScare: [[["roar","snarl","growl"],.33,.86]],
+  creak: [[["creak","squeak"],.46,.82],[["growl","snarl","exhale"],.57,.87,.14]],
+  steps: [[["run1","run2","run3","run4"],.66],[["walk1","walk2"],.5,1.06,.25]],
+  limp: [["land",.59,.8],["rustle",.46,.78,.24]],
+  rustle: [["fabric",.62]],
+  door: [["latch",.58],[["creak","hinges","squeak"],.48,1.07,.06]],
+  shut: [["shut",.77],["latch",.31,.92,.1]],
+  push: [["drag",.63,1.4]],
+  pushed: [["slide",.57],["shut",.36,1,.08]],
+  breach: [["slam",.82,.86]],
+  breached: [["crash",.82,.74],["slam",.6,.9,.08]],
+  camera: [["clink",.55],["metal",.28,1.2,.15]],
+  broken: [["crash",.62],["flicker",.33,1.3,.05]],
+  fixed: [["relay",.61],["electric",.29,1.24,.1]],
+  flare: [["clink",.58],["scrape",.45,1.3,.07],["electric",.54,1.23,.11]],
+} satisfies Record<string,Layer[]>;
+type Effect = keyof typeof effects;
+
+const url = new URL("./hospital.mp3",import.meta.url).href;
+let ctx:AudioContext | undefined, mix:GainNode, master:GainNode;
+let bank:AudioBuffer | undefined, loading=false, retryAfter=0;
+let volume=.75;
+const active = new Set<AudioBufferSourceNode>();
+const previous = new Map<Clip[],Clip>();
+const pending: Array<{sound:Effect;time:number;position?:Position}> = [];
+
+export function setVolume(value:number){
+  volume = Math.max(0,Math.min(1,value));
+  if(ctx) master.gain.setTargetAtTime(document.hidden ? 0 : volume,ctx.currentTime,.012);
+}
+document.addEventListener("visibilitychange",()=>setVolume(volume));
+
+function setup(context:AudioContext){
+  mix=context.createGain();
+  master=context.createGain();
+  master.gain.value=document.hidden ? 0 : volume;
+  const limiter=context.createDynamicsCompressor();
+  limiter.threshold.value=-10;
+  limiter.knee.value=7;
+  limiter.ratio.value=8;
+  limiter.attack.value=.003;
+  limiter.release.value=.16;
+  mix.connect(limiter).connect(master).connect(context.destination);
+  // Dos reflexiones cortas, compartidas por todas las voces del pasillo.
+  const wall=context.createBiquadFilter();
+  wall.frequency.value=3100;
+  mix.connect(wall);
+  for(const [time,pan,level] of [[.037,-.56,.12],[.079,.62,.079]]){
+    const delay=context.createDelay(.1), stereo=context.createStereoPanner(), gain=context.createGain();
+    delay.delayTime.value=time;
+    stereo.pan.value=pan;
+    gain.gain.value=level;
+    wall.connect(delay).connect(stereo).connect(gain).connect(limiter);
+  }
+}
+
+async function loadBank(context:AudioContext){
+  loading=true;
+  try{
+    const response=await fetch(url);
+    if(!response.ok) throw Error("HTTP "+response.status);
+    bank=await context.decodeAudioData(await response.arrayBuffer());
+    for(const item of pending.splice(0)){
+      if(performance.now()-item.time<700) playEffect(item.sound,item.position);
+    }
+  }catch(error){
+    pending.length=0;
+    retryAfter=performance.now()+5000;
+    console.warn("No se pudo cargar el audio del hospital.",error);
+  }finally{
+    loading=false;
+  }
+}
+
+export function unlockAudio(){
+  try {
+    if(!ctx){
+      const context=new AudioContext();
+      setup(context);
+      ctx=context;
+    }
+    if(ctx.state!=="running") void ctx.resume().catch(()=>{});
+    if(!bank && !loading && performance.now()>=retryAfter) void loadBank(ctx);
+  }catch{
+    // El juego puede continuar sin un dispositivo de audio disponible.
+  }
+}
+
+function take(pool:Clip[]){
+  const last=previous.get(pool);
+  let i=Math.floor(Math.random()*pool.length);
+  if(pool[i]===last) i=(i+1)%pool.length;
+  previous.set(pool,pool[i]);
+  return pool[i];
+}
+
+function sample(id:Clip,level:number,rate=1,delay=0,output:AudioNode=mix){
+  if(!ctx || !bank || ctx.state!=="running" || !volume || document.hidden) return;
+  // Limitar la polifonía incluso si llegan muchos eventos de red juntos.
+  if(active.size>=24) {
+    const first=active.values().next().value!;
+    first.stop();
+    active.delete(first);
+  }
+  const source=ctx.createBufferSource(), gain=ctx.createGain();
+  const [offset,duration]=clips[id];
+  source.buffer=bank;
+  source.playbackRate.value=rate;
+  const start=ctx.currentTime+delay;
+  gain.gain.value=level;
+  source.connect(gain).connect(output);
+  source.onended=()=>{
+    active.delete(source);
+    source.disconnect();
+    gain.disconnect();
+  };
+  active.add(source);
+  source.start(start,offset);
+  source.stop(start+duration/rate);
+}
+
+function spatial(context:AudioContext,{x,z,listener:l}:Position){
+  const dx=x-l.x,dz=z-l.z;
+  if(Math.hypot(dx,dz)>40) return;
+  const clear=!l.room || hasLineOfSight(l.x,l.z,x,z,undefined,collisionLayout(l.room.closed,l.room.blocked));
+  const p=context.createPanner(), filter=context.createBiquadFilter();
+  const cos=Math.cos(l.yaw),sin=Math.sin(l.yaw);
+  p.panningModel="HRTF";
+  p.refDistance=3;
+  p.rolloffFactor=.72;
+  p.positionX.value=dx*cos-dz*sin;
+  p.positionZ.value=dx*sin+dz*cos;
+  p.positionY.value=floorY(x)-floorY(l.x);
+  filter.frequency.value=clear?13500:900;
+  filter.Q.value=.4;
+  filter.connect(p).connect(mix);
+  return filter;
+}
+
+export function playEffect(sound:Effect,position?:Position){
+  if(!ctx || !volume || document.hidden) return;
+  if(!bank){
+    if(loading && pending.length<6) pending.push({sound,time:performance.now(),position});
+    return;
+  }
+  const output=position ? spatial(ctx,position) : mix;
+  if(!output) return;
+  const layers:Layer[]=effects[sound];
+  for(const [id,level,rate=1,delay] of layers){
+    sample(typeof id==="string"?id:take(id),level,rate*(.96+.08*Math.random()),delay,output);
+  }
+}
+
+export function spatialSound(x:number,z:number,kind:string,
+  listener:Listener={...state.pos,yaw:state.yaw,room:state.room}){
+  if(Object.hasOwn(effects,kind)) playEffect(kind as Effect,{x,z,listener});
+}
+
+const walks:Clip[]=["walk1","walk2","walk3","walk4"];
+const runs:Clip[]=["run1","run2","run3","run4"];
+const pants:Clip[]=["pant1","pant2","pant3","pant4"];
+let nextBreath=0,nextStep=0,foot=1;
+
+export function soundStep(now:number,sprint:boolean,crouch:boolean,monster:boolean,injured=false){
+  if(!ctx || !bank || !volume || now<nextStep) return;
+  foot=-foot;
+  const limp=injured && foot===1;
+  nextStep=now+(crouch?605:injured?(limp?620:370):sprint?265:410);
+  const p=ctx.createStereoPanner();
+  p.pan.value=.13*foot;
+  p.connect(mix);
+  const level=monster ? .45:crouch ? .083:limp ? .18:sprint ? .36:.265;
+  const rate=monster ? .69:limp ? .86:sprint?1.09:1;
+  sample(take(sprint?runs:walks),level,rate*(.946+.108*Math.random()),0,p);
+  if(limp || monster) sample(limp?"rustle":"land",crouch ? .04:.13,limp ? .82:.65,.056,p);
+}
+
+export function breathe(now:number,stamina:number){
+  if(!ctx || !bank || !volume || stamina>53 || now<nextBreath) return;
+  nextBreath=now+900+stamina*9;
+  sample(take(pants),.43*(1-stamina/67),1.1-stamina*.003);
+}
+
+export function heartbeat(distance:number){
+  sample("beat",.12+.37*(1-distance/14),1.07-distance*.009);
+}
+
+
+let intensity=0,pulseAt=0,alarmAt=0,cycle=0;
+export function tension(now:number,dt:number,chase:boolean,evacuating:boolean){
+  intensity+=((chase?1:0)-intensity)*(1-Math.exp(-dt*(chase?3:.6)));
+  if(intensity>.04 && now>=pulseAt){
+    pulseAt=now+510-intensity*154;
+    sample("beat",intensity*.44,.86);
+    sample("metal",intensity*.076,cycle%4===0?.46:.62,.13);
+    if(cycle++%4===0)sample("drag",intensity*.12,.51);
+  }
+  if(evacuating && ctx && now>alarmAt) {
+    alarmAt=now+2860;
+    const horn=ctx.createOscillator(),envelope=ctx.createGain(),time=ctx.currentTime;
+    horn.type="triangle";
+    horn.frequency.setValueAtTime(360,time);
+    horn.frequency.exponentialRampToValueAtTime(640,time+.51);
+    horn.frequency.exponentialRampToValueAtTime(360,time+1.33);
+    envelope.gain.setValueAtTime(0,time);
+    envelope.gain.linearRampToValueAtTime(.065,time+.22);
+    envelope.gain.linearRampToValueAtTime(0,time+1.49);
+    horn.connect(envelope).connect(mix);horn.start();horn.stop(time+1.5);
+  }
+}
+
+const nextPacket=new Map<string,number>();
+export function speech(pcm:ArrayBuffer,info:{id:string;gain:number;yaw:number;weak:boolean;radio:boolean;muffled:boolean}){
+  if(!ctx || ctx.state!=="running" || !volume || document.hidden || pcm.byteLength!==1600) return;
+  const time=ctx.currentTime;
+  let start=nextPacket.get(info.id)??0;
+  if(start<time) start=time+.045;
+  if(start>time+.24)return;
+  if(nextPacket.size>12)nextPacket.clear();
+  nextPacket.set(info.id,start+.05);
+  const samples=new Int16Array(pcm),buf=ctx.createBuffer(1,800,16000),out=buf.getChannelData(0);
+  for(let i=0;i<800;i++) out[i]=samples[i]/32768+(info.weak?(Math.random()-.5)*.08:0);
+  const src=ctx.createBufferSource(),eq=ctx.createBiquadFilter(),pan=ctx.createStereoPanner(),volumeNode=ctx.createGain();
+  eq.type=info.radio?"bandpass":"lowpass";eq.frequency.value=info.radio?1700:info.muffled?750:6500;
+  pan.pan.value=info.radio?0:Math.sin(state.yaw-info.yaw);
+  volumeNode.gain.value=info.gain;
+  src.buffer=buf;src.connect(eq).connect(pan).connect(volumeNode).connect(mix);src.start(start);
+}

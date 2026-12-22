@@ -117,6 +117,14 @@ const httpServer = createServer((request, response) => {
   response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
   response.end("Pasillo Ciego backend en línea");
 });
+// Vercel routes the upgrade to the function itself. Keep ordinary GETs on
+// /api/game available for the health check and pass upgrades to Engine.IO.
+httpServer.on("upgrade", (request) => {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  if (url.pathname === "/api/game" || url.pathname === "/api/game/") {
+    request.url = "/socket.io/" + url.search;
+  }
+});
 const io = new Server(httpServer, {
   cors: { origin: allowedOrigins.includes("*") ? "*" : allowedOrigins },
   allowRequest: (request, done) => {

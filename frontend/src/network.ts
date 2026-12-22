@@ -111,9 +111,12 @@ export interface NetworkHandlers {
 
 const envUrl = import.meta.env.VITE_SERVER_URL as string | undefined;
 const endpoint = new URL(envUrl?.trim() || `${window.location.protocol}//${window.location.hostname}:3001`);
+const socketPath = endpoint.pathname.replace(/\/+$/, "") ||
+  (endpoint.hostname.endsWith(".vercel.app") ? "/api/game" : "/socket.io");
 export function connectPlayer(): Socket {
   return io(endpoint.origin, {
-    path: endpoint.pathname.replace(/\/+$/, "") + "/socket.io",
+    path: socketPath,
+    addTrailingSlash: socketPath !== "/api/game",
     transports: ["websocket"],
     forceNew: true,
     timeout: 8000,

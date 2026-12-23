@@ -14,7 +14,7 @@ Juego de terror cooperativo en primera persona para navegador. El frontend está
 3. Abre la dirección de Vite que aparece en la terminal, normalmente `http://localhost:5173`.
 4. Para practicar, elige la dificultad y pulsa **Jugar solo**. En **Exploración**, el celador camina más despacio y necesita acercarse para verte u oírte. En **Normal**, patrulla y sigue el último ruido. En **Pesadilla**, detecta a mayor distancia y reacciona antes.
 5. Para jugar con amigos, pulsa **Crear sala** y comparte el código. Los demás jugadores pueden abrir la dirección de red que Vite muestra en la terminal en otro dispositivo de la misma red. Permite los puertos `5173` y `3001` en el firewall si Windows lo solicita.
-6. Con 2 a 6 personas, pulsa **Empezar partida**. El servidor elige un celador al azar. La dificultad solo afecta a la práctica.
+6. Con dos o más personas, el anfitrión puede dejar **Monstruo** en **Aleatorio** o elegir un jugador antes de pulsar **Empezar partida**. La sala no tiene un cupo fijo. La capacidad práctica depende del servidor, la red y los dispositivos. La dificultad solo afecta a la práctica.
 
 ## Ver una simulación de cuatro jugadores
 
@@ -38,6 +38,7 @@ Al finalizar verás la duración de la partida y el total de objetos recogidos, 
 - Los atajos directos siguen disponibles. Usa F para la linterna, Tab para la tableta, Q para la bengala, H para curarte y G para entregar un botiquín. La mano o la tecla E sirven para interactuar con el entorno y ayudar a otros jugadores.
 - Usa WASD para moverte, Shift para correr, C para agacharte, Espacio para saltar y Esc para pausar. En móvil, usa el joystick izquierdo, desliza para mirar y toca los botones de movimiento.
 - El botón de acción muestra qué ocurrirá. Los controles atenuados están inactivos y los segundos indican cuánto falta para recuperar cada poder. La bengala viaja hacia delante hasta cinco metros y se recarga en cuatro segundos si tienes otra.
+- En el teléfono es obligatorio jugar en horizontal. Al girarlo a vertical se bloquean los controles y la partida sigue en curso.
 - El botón de la esquina superior derecha activa pantalla completa.
 
 ## Señales del equipo

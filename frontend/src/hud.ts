@@ -175,12 +175,24 @@ export function renderLobby(next: RoomView, localId: string | undefined): void {
   $("#game-hud").hidden = true;
   $("#lobby-code").textContent = next.code;
   $("#lobby-list").innerHTML = next.players.map((player, index) => `
-    <div class="lobby-person"><span class="person-index">0${index + 1}</span><b>${safeText(player.name)}</b><span class="ready-mark">${player.id === next.hostId ? "ANFITRIÓN" : "CONECTADO"}</span></div>
+    <div class="lobby-person"><span class="person-index">${String(index+1).padStart(2,"0")}</span><b>${safeText(player.name)}</b><span class="ready-mark">${player.id === next.hostId ? "ANFITRIÓN" : "CONECTADO"}</span></div>
   `).join("");
   const isHost = next.hostId === localId;
+  const select = $<HTMLSelectElement>("#monster-player");
+  const canChoose = isHost && next.players.length > 1;
+  $("#monster-choice").hidden = !canChoose;
+  const selected = select.value;
+  select.replaceChildren(new Option("Aleatorio", ""));
+  if (canChoose) {
+    next.players.forEach((p,i) => select.add(new Option(
+      String(i+1).padStart(2,"0")+" · "+p.name+(p.id===localId ? " (tú)" : ""), p.id
+    )));
+    if (selected && next.players.some(p => p.id === selected)) select.value = selected;
+    else if (selected) showToast("El jugador elegido salió. Se activó el sorteo.");
+  }
   $<HTMLButtonElement>("#start-game").disabled = !isHost;
   setText($("#start-game span"), next.players.length === 1 ? "PRACTICAR SOLO" : "EMPEZAR PARTIDA");
-  setText($("#waiting-note"), next.players.length < 2 ? "Practica contra el celador o espera a tus amigos." : isHost ? `${next.players.length} en sala · el rol se asigna al azar.` : "Esperando a que el anfitrión empiece.");
+  setText($("#waiting-note"), next.players.length < 2 ? "Practica contra el celador o espera a tus amigos." : isHost ? `${next.players.length} jugadores en sala.` : "Esperando a que el anfitrión empiece.");
 }
 
 export function applyRoleLayout(role: Role): void {

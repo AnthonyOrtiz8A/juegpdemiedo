@@ -143,8 +143,8 @@ export const net = {
     socket.emit("room:join", {code,name}, acknowledge);
     socket.emit("profile:set",options.look);
   },
-  startGame(level: Difficulty, acknowledge: (result: ActionResult) => void): void {
-    socket.emit("game:start", {level, intro:true}, acknowledge);
+  startGame(level: Difficulty, monsterId: string | undefined, acknowledge: (result: ActionResult) => void): void {
+    socket.emit("game:start", {level, intro:true, monsterId}, acknowledge);
   },
   returnToLobby(): void {
     socket.emit("room:lobby");

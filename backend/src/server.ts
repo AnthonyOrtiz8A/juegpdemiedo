@@ -149,7 +149,6 @@ const io = new Server(httpServer, {
 const pendingLeave = new Map<string,ReturnType<typeof setTimeout>>();
 const rooms = new Map<string, Room>();
 const roomOfPlayer = new Map<string, Room>();
-const MAX_PLAYERS = 6;
 const TICK = 0.05;
 // Porcentaje de carga por segundo. Las cámaras suspenden la linterna.
 const BATTERY_DRAIN = { flashlight: 100/90, tablet: 100/78 };
@@ -421,10 +420,12 @@ function endGame(room: Room, phase: "won" | "lost", message: string): void {
   sendRoomState(room);
 }
 
-function startGame(room: Room): boolean {
+function startGame(room: Room, monsterId?: string): boolean {
   const players = [...room.players.values()];
   if (players.length < 2 || room.phase !== "lobby") return false;
-  const monsterIndex = room.hunter ? players.findIndex(p => p.id === BOT_ID) : Math.floor(Math.random() * players.length);
+  const selected = room.hunter ? BOT_ID : monsterId;
+  const monsterIndex = selected === undefined ? Math.floor(Math.random() * players.length) : players.findIndex(p => p.id === selected);
+  if (monsterIndex < 0) return false;
   const now = Date.now();
   room.startedAt = now;
   room.report = { seconds:0, collected:0, heals:0, scares:0 };
@@ -1065,7 +1066,6 @@ io.on("connection", (socket) => {
     const room = rooms.get(code);
     if (!room) return acknowledge?.({ ok: false, message: "No encontramos esa sala. Revisa el código." });
     if (room.phase !== "lobby") return acknowledge?.({ ok: false, message: "La partida ya empezó. Espera a que termine o crea otra sala." });
-    if (room.players.size >= MAX_PLAYERS) return acknowledge?.({ ok: false, message: "La sala está completa (máximo 6 jugadores)." });
     room.players.set(socket.id, freshPlayer(socket.id, String(payload?.name ?? ""), room.players.size));
     roomOfPlayer.set(socket.id, room);
     socket.join(code);
@@ -1073,18 +1073,22 @@ io.on("connection", (socket) => {
     sendRoomState(room);
   });
 
-  socket.on("game:start", (request?: Difficulty | {level: Difficulty; intro: boolean} | ((result: ActionResult) => void), ack?: (result: ActionResult) => void) => {
+  socket.on("game:start", (request?: Difficulty | {level: Difficulty; intro: boolean; monsterId?: string} | ((result: ActionResult) => void), ack?: (result: ActionResult) => void) => {
     const acknowledge = typeof request === "function" ? request : ack;
     const level = request && typeof request === "object" ? request.level : request;
     const ctx = getRoom();
     if (!ctx) return acknowledge?.({ ok: false, message: "Entra en una sala primero." });
     const { room } = ctx;
     if (room.hostId !== socket.id) return acknowledge?.({ ok: false, message: "Solo el anfitrión puede empezar la partida." });
+    const monsterId = request && typeof request === "object" ? request.monsterId : undefined;
+    if (monsterId !== undefined && (room.players.size < 2 || !room.players.has(monsterId) || pendingLeave.has(monsterId))) {
+      return acknowledge?.({ok:false, message:"Elige a un jugador conectado o selecciona Aleatorio."});
+    }
     if (room.phase === "lobby" && room.players.size === 1) {
       room.hunter = new PracticeHunter(level === "calm" || level === "nightmare" ? level : "normal");
       room.players.set(BOT_ID, freshPlayer(BOT_ID, "El celador", 1));
     }
-    if (!startGame(room)) return acknowledge?.({ ok: false, message: "No se pudo iniciar la partida." });
+    if (!startGame(room, monsterId)) return acknowledge?.({ ok: false, message: "No se pudo iniciar la partida." });
     if (request && typeof request === "object" && request.intro === true) {
       room.introUntil = room.startedAt+INTRO_MS;
       room.startedAt+=GLASS_MS;

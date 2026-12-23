@@ -93,6 +93,7 @@ export function resetToSetup(): void {
   scene.setPickups([]);
   $("#setup-screen").hidden = false;
   $("#lobby-panel").hidden = true;
+  $<HTMLSelectElement>("#monster-player").value = "";
   $("#game-hud").hidden = true;
   $("#end-screen").hidden = true;
   $("#room-chip").hidden = true;
@@ -307,7 +308,8 @@ export function joinRoom(): void {
 
 export function startGame(): void {
   unlockAudio();
-  net.startGame($<HTMLSelectElement>("#difficulty").value as Difficulty, (result) => {
+  const monsterId = $<HTMLSelectElement>("#monster-player").value || undefined;
+  net.startGame($<HTMLSelectElement>("#difficulty").value as Difficulty, monsterId, (result) => {
     if (!result.ok) hud.showToast(result.message ?? "No se pudo iniciar la partida.");
   });
 }

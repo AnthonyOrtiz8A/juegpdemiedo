@@ -749,3 +749,21 @@ input { -webkit-user-select: text; user-select: text; }
 @media (prefers-reduced-motion:reduce) {
   .fear-flash.visible,.fear-flash.visible b { animation:none; }
 }
+
+#monster-choice:not([hidden]) {
+  display:flex; align-items:center; gap:12px; margin-bottom:10px;
+  color:#ffb484; font:700 15px var(--display); letter-spacing:.06em;
+}
+#monster-player {
+  flex:1; min-width:0; padding:8px; height:41px; border:1px solid var(--line);
+  background:#0b1513; color:var(--ash); font:700 16px var(--display);
+}
+.lobby-list { touch-action:pan-y; }
+#rotate-phone {
+  background:transparent; border:0; color:var(--ash); text-align:center;
+  padding:20px; font:14px/1.6 var(--mono);
+}
+#rotate-phone::backdrop { background:radial-gradient(ellipse at center,#142421,#050907); }
+#rotate-phone svg { color:#ff995f; }
+#rotate-phone h2 { margin:18px 0 6px; font:700 32px var(--display); }
+#rotate-phone p { margin:0 auto; max-width:26ch; color:#c2cdc6; }

@@ -344,6 +344,25 @@ test("El apagón alterna durante cinco segundos antes del corte continuo",()=>{
   assert.equal(phase(8500),"normal");
 });
 
+test("Una sala admite más de seis personas y solo el anfitrión elige al monstruo", async t => {
+  const clients = Array.from({length:10}, () => io("http://localhost:3001", {forceNew:true, reconnection:false}));
+  t.after(() => clients.forEach(c => c.disconnect()));
+  await Promise.all(clients.map(c => once(c,"connect")));
+  const [host,...others] = clients;
+  let room;
+  host.on("room:update", data => { room=data; });
+  const {code} = await host.timeout(2000).emitWithAck("room:create", {name:"Anfitrión"});
+  for (const c of others) assert.ok((await c.timeout(2000).emitWithAck("room:join", {code})).ok);
+  const start = (client,monsterId) => client.timeout(2000).emitWithAck("game:start", {level:"normal",intro:true,monsterId});
+  const chosen = clients[8].id;
+  assert.equal((await start(clients[1],chosen)).ok,false);
+  assert.equal((await start(host,"inexistente")).ok,false);
+  assert.ok((await start(host,chosen)).ok);
+  await waitFor(()=>room?.phase==="playing");
+  assert.equal(room.players.length,10);
+  assert.deepEqual(room.players.filter(p=>p.role==="monster").map(p=>p.id),[chosen]);
+});
+
 test("Tres jugadores comparten botiquín, ruido, linterna y ataque", { timeout: 48000 }, async t => {
   const clients = Array.from({ length: 3 }, () => io("http://localhost:3001", { forceNew: true, reconnection: false }));
   t.after(() => clients.forEach(c => c.disconnect()));

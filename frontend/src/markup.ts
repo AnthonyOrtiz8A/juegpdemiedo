@@ -43,7 +43,7 @@ export const APP_MARKUP = `
             ${Object.entries(PRACTICE_LEVELS).map(([id,level])=>`<option value="${id}" ${id==="normal"?"selected":""}>${level.label}</option>`).join("")}
           </select></label>
         </div>
-        <button class="action-button action-secondary" id="create-room" type="button" disabled><i data-lucide="users"></i>CREAR SALA <small>2–6 JUGADORES</small></button>
+        <button class="action-button action-secondary" id="create-room" type="button" disabled><i data-lucide="users"></i>CREAR SALA <small>MULTIJUGADOR</small></button>
         <div class="join-row">
           <input id="room-code" maxlength="5" autocomplete="off" placeholder="Código de sala" aria-label="Código de sala" />
           <button class="action-button action-secondary" id="join-room" type="button" disabled>ENTRAR <i data-lucide="arrow-up-right"></i></button>
@@ -55,6 +55,7 @@ export const APP_MARKUP = `
       <div class="lobby-heading"><div><span class="micro-label">SALA ABIERTA</span><h2 id="lobby-code">-----</h2></div><button class="icon-button small" id="copy-code" type="button" aria-label="Copiar código" title="Copiar código"><i data-lucide="copy"></i></button></div>
       <p class="lobby-instruction">Comparte el código para reunir al grupo.</p>
       <div class="lobby-list" id="lobby-list"></div>
+      <label id="monster-choice" hidden>MONSTRUO<select id="monster-player"><option value="">Aleatorio</option></select></label>
       <button class="action-button action-primary full-width" id="start-game" type="button" disabled><i data-lucide="play"></i><span>EMPEZAR PARTIDA</span></button>
       <button class="action-button action-secondary full-width" id="back-menu" type="button">SALIR DE LA SALA</button>
       <p class="waiting-note" id="waiting-note">Esperando a otra persona…</p>

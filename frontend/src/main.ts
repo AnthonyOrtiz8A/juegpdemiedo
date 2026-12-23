@@ -4,7 +4,7 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "./style.css";
 import { initControls, showToast } from "./hud";
 import { $, app, canvas, drawIcons, isTouch, shell } from "./dom";
-import { initInput } from "./input";
+import { initInput, resetInput } from "./input";
 import { APP_MARKUP } from "./markup";
 import { bindNetwork } from "./network";
 import { setScene } from "./runtime";
@@ -23,6 +23,7 @@ initOptions();
 initShift();
 drawIcons();
 shell.classList.toggle("touch-device", isTouch);
+if (isTouch) matchMedia("(orientation: portrait)").addEventListener("change", resetInput);
 
 bindNetwork({
   onRoomUpdate: game.renderRoom,

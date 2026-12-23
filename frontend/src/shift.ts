@@ -10,7 +10,7 @@ import { talk,initVoice,micReady,disconnectVoice } from "./voice";
 import "./shift.css";
 
 const tools=[
-  ["J","Diario","book-open"],["V","Hablar","mic"],["B","Atrás","eye"],["L","Cerrar","door-closed"],
+  ["J","Diario","book-open"],["V","Hablar","mic"],["L","Cerrar","door-closed"],
   ["N","Aire","wind"],["X","Acecho","footprints"],["K","Engaño","hand"],["Z","Izq.","chevrons-left"],["U","Der.","chevrons-right"]
 ];
 const held=new Set<string>();
@@ -18,7 +18,6 @@ let input="",generator=false;
 const journal=()=> $<HTMLDialogElement>("#journal");
 const tool=(k:string)=> $<HTMLButtonElement>("#tool-"+k);
 const door=()=>DOORS.find(d=>!state.room?.closed.includes(d.id) && distanceToBoxCenter(d,state.pos.x,state.pos.z)<=2.05);
-export const behind=()=>held.has("B") && !state.me?.hidden;
 export const peek=()=>Number(held.has("U"))-Number(held.has("Z"));
 
 export function shiftAction(kind:string,target=""){
@@ -53,7 +52,7 @@ function refresh(){
   $("#keypad").hidden=!generator || !s.notes.every(Boolean);
   $("#journal-guide").hidden=generator && s.notes.every(Boolean);
   setText($("#journal-guide"),beast?
-    "Escucha los ruidos. Usa Acecho para callar tus crujidos durante 6 s. Engaño golpea puertas cerradas o imita pasos. Apagón corta el haz de luz. La alarma desbloquea Furia.":
+    "Escucha los ruidos. Usa Acecho para silenciar tus pasos durante 6 s. Engaño golpea puertas cerradas o imita pasos. Apagón corta el haz de luz. La alarma desbloquea Furia.":
     "Registra los cajones iluminados de Archivo y Laboratorio. Lleva la palanca, el cable y tres switches al sótano por Mantenimiento o Morgue. Activa el generador y reúne al equipo en la salida de Urgencias.");
   $("#voice-guide").hidden=generator || !!room.practice;
   $("#travel").hidden=generator || beast;
@@ -103,7 +102,7 @@ export function syncShift(){
   for(const [key,label] of tools){
     const btn=tool(key);
     const hidden=key==="V"?!!room.practice:key==="N"?!me.hidden:key==="L"?!close || me.hidden:
-      key==="X"||key==="K"?!monster:key==="Z"||key==="U"?!monster:key==="B"?me.hidden:false;
+      key==="X"||key==="K"?!monster:key==="Z"||key==="U"?!monster:false;
     if(btn.hidden!==hidden)btn.hidden=hidden;
     const cd=key==="X"?s.hushCooldown:key==="K"?s.trickCooldown:0;
     const disabled=!!cd || (key==="N" && me.exhausted) || (["X","K"].includes(key) && room.monsterStunned);
@@ -113,7 +112,7 @@ export function syncShift(){
   }
   const status=s.exitIn>0?"EVACUACIÓN · "+Math.ceil(s.exitIn/1000)+" s":s.holding?"SIN RESPIRAR":
     monster && s.quiet?"ACECHO · "+Math.ceil(s.quiet/1000)+" s":monster && s.slowed?"RALENTIZADO":
-    s.immune && (s.chase || monster)?"RESISTE LA LUZ · "+(s.immune/1000).toFixed(1)+" s":s.covered?"SIN CORRIENTE":"";
+    s.covered?"SIN CORRIENTE":"";
   setText($("#warning"),status);
   $("#warning").hidden=!status;
 }

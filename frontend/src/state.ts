@@ -142,5 +142,5 @@ export function isCrouching(): boolean {
 }
 
 export function playing(): boolean {
-  return state.connected && !state.paused && state.room !== null && state.room.phase === "playing" && state.me !== undefined && !state.me.respawning && state.simReady;
+  return state.connected && !state.paused && state.room !== null && !state.room.introMs && !state.room.duel && state.room.phase === "playing" && state.me !== undefined && !state.me.respawning && state.simReady;
 }

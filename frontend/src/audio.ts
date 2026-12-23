@@ -9,6 +9,9 @@ type Layer = [sound:Clip | Clip[], gain:number, rate?:number, delay?:number];
 
 // Cada fila mezcla una o varias tomas. Las listas anidadas alternan sin repetir.
 const effects = {
+  glassHit:[["slam",.66,.76],["clink",.48,1.36,.025],["metal",.19,1.58,.09]],
+  gateHit:[["slam",.76,.79,.11],["metal",.61,.71,.13],["latch",.26,.84,.23]],
+  gateBreak:[["slam",.83,.7,.1],["crash",.78,.82,.14],["metal",.6,.58,.22],["latch",.28,.72,.46]],
   glass:[["clink",.67,1.28],["crash",.32,1.61,.08],["clink",.28,1.5,.26]],
   drag:[["drag",.78],["metal",.52,.79,.54]],
   breath:[["pant1",.52],["pant3",.46,.9,.68]],
@@ -40,13 +43,15 @@ const effects = {
   dash: [["growl",.52,1.18],["scrape",.28,.82]],
   scare: [["crash",.58,.77],[["roar","snarl","growl"],.93,1.05,.03]],
   distantScare: [[["roar","snarl","growl"],.33,.86]],
-  creak: [[["creak","squeak"],.46,.82],[["growl","snarl","exhale"],.57,.87,.14]],
+  creak: [[["walk1","walk2"],.65,.72],[["walk3","walk4"],.56,.74,.36]],
   steps: [[["run1","run2","run3","run4"],.66],[["walk1","walk2"],.5,1.06,.25]],
   limp: [["land",.59,.8],["rustle",.46,.78,.24]],
   rustle: [["fabric",.62]],
-  door: [["latch",.58],[["creak","hinges","squeak"],.48,1.07,.06]],
+  door: [["latch",.52],["slide",.34,.93,.055],["shut",.21,.88,.33]],
   shut: [["shut",.77],["latch",.31,.92,.1]],
   push: [["drag",.63,1.4]],
+  pull: [["drag",.63,1.4]],
+  pulled: [["slide",.57]],
   pushed: [["slide",.57],["shut",.36,1,.08]],
   breach: [["slam",.82,.86]],
   breached: [["crash",.82,.74],["slam",.6,.9,.08]],
@@ -119,6 +124,7 @@ export function unlockAudio(){
       const context=new AudioContext();
       setup(context);
       ctx=context;
+      void loadRadio(context).catch(()=>{radio=undefined});
     }
     if(ctx.state!=="running") void ctx.resume().catch(()=>{});
     if(!bank && !loading && performance.now()>=retryAfter) void loadBank(ctx);
@@ -158,20 +164,28 @@ function sample(id:Clip,level:number,rate=1,delay=0,output:AudioNode=mix){
   active.add(source);
   source.start(start,offset);
   source.stop(start+duration/rate);
+  return source;
 }
 
-function spatial(context:AudioContext,{x,z,listener:l}:Position){
+function spatial(context:AudioContext,{x,z,listener:l}:Position,sound:Effect){
   const dx=x-l.x,dz=z-l.z;
-  if(Math.hypot(dx,dz)>40) return;
+  const dy=floorY(x)-floorY(l.x);
+  const dash=sound==="dash";
+  const dashRadius=10;
+  if(dash ? Math.hypot(dx,dy,dz)>=dashRadius : Math.hypot(dx,dz)>40) return;
   const clear=!l.room || hasLineOfSight(l.x,l.z,x,z,undefined,collisionLayout(l.room.closed,l.room.blocked));
   const p=context.createPanner(), filter=context.createBiquadFilter();
   const cos=Math.cos(l.yaw),sin=Math.sin(l.yaw);
   p.panningModel="HRTF";
   p.refDistance=3;
-  p.rolloffFactor=.72;
+  if(dash){
+    p.distanceModel="linear";
+    p.maxDistance=dashRadius;
+    p.rolloffFactor=1;
+  }else p.rolloffFactor=.72;
   p.positionX.value=dx*cos-dz*sin;
   p.positionZ.value=dx*sin+dz*cos;
-  p.positionY.value=floorY(x)-floorY(l.x);
+  p.positionY.value=dy;
   filter.frequency.value=clear?13500:900;
   filter.Q.value=.4;
   filter.connect(p).connect(mix);
@@ -184,7 +198,7 @@ export function playEffect(sound:Effect,position?:Position){
     if(loading && pending.length<6) pending.push({sound,time:performance.now(),position});
     return;
   }
-  const output=position ? spatial(ctx,position) : mix;
+  const output=position ? spatial(ctx,position,sound) : mix;
   if(!output) return;
   const layers:Layer[]=effects[sound];
   for(const [id,level,rate=1,delay] of layers){
@@ -216,10 +230,16 @@ export function soundStep(now:number,sprint:boolean,crouch:boolean,monster:boole
   if(limp || monster) sample(limp?"rustle":"land",crouch ? .04:.13,limp ? .82:.65,.056,p);
 }
 
-export function breathe(now:number,stamina:number){
+let pant: AudioBufferSourceNode | undefined;
+export function breathe(now:number,stamina:number,silent:boolean){
+  if(silent){
+    if(pant && active.has(pant)) pant.stop();
+    pant=undefined;
+    return;
+  }
   if(!ctx || !bank || !volume || stamina>53 || now<nextBreath) return;
   nextBreath=now+900+stamina*9;
-  sample(take(pants),.43*(1-stamina/67),1.1-stamina*.003);
+  pant=sample(take(pants),.43*(1-stamina/67),1.1-stamina*.003);
 }
 
 export function heartbeat(distance:number){
@@ -266,4 +286,37 @@ export function speech(pcm:ArrayBuffer,info:{id:string;gain:number;yaw:number;we
   pan.pan.value=info.radio?0:Math.sin(state.yaw-info.yaw);
   volumeNode.gain.value=info.gain;
   src.buffer=buf;src.connect(eq).connect(pan).connect(volumeNode).connect(mix);src.start(start);
+}
+
+let radio: Promise<AudioBuffer> | undefined;
+let broadcast: AudioBufferSourceNode | undefined;
+let radioVersion=0;
+function loadRadio(context:AudioContext){
+  return radio ??= fetch(new URL("./radio.mp3",import.meta.url))
+    .then(response=>response.arrayBuffer())
+    .then(bytes=>context.decodeAudioData(bytes));
+}
+export function stopBroadcast(){
+  radioVersion++;
+  broadcast?.stop();
+  broadcast=undefined;
+}
+export async function startBroadcast(start:number){
+  stopBroadcast();
+  if(!ctx)return;
+  const version=radioVersion;
+  const source=ctx.createBufferSource();
+  try {
+    const buffer=await loadRadio(ctx);
+    if(version!==radioVersion)return;
+    const offset=Math.max(0,(performance.now()-start)/1000);
+    if(offset>=buffer.duration)return;
+    source.buffer=buffer;
+    source.connect(mix);
+    source.start(0,offset);
+    broadcast=source;
+  } catch { radio=undefined; }
+}
+export function radioSamples(){
+  return broadcast?.buffer?.getChannelData(0);
 }

@@ -75,6 +75,13 @@ export function initInput(actions: InputActions): void {
   };
 
   window.addEventListener("keydown", (event) => {
+    if (state.room?.introMs) {
+      if (event.code==="Space" && !event.repeat) {
+        event.preventDefault();
+        document.getElementById("skip-intro")?.click();
+      }
+      return;
+    }
     if ($("#journal").hasAttribute("open") || !state.connected || $<HTMLDialogElement>("#options").open || document.activeElement instanceof HTMLInputElement) return;
     if (state.me?.caught && state.room?.phase==="playing" && !state.tabletOpen && !state.paused) {
       if(event.code==="ArrowLeft") $("#watch-prev").click();
@@ -148,20 +155,20 @@ export function initInput(actions: InputActions): void {
     actions.selectItem(list[next]);
   }, { passive: false });
   canvas.addEventListener("click", () => {
-    if (!state.paused && !state.tabletOpen && !state.me?.caught && state.room?.phase === "playing" && !isTouch && document.pointerLockElement !== canvas) void canvas.requestPointerLock?.();
+    if (playing() && !state.tabletOpen && !state.me?.caught && !isTouch && document.pointerLockElement !== canvas) void canvas.requestPointerLock?.();
   });
   document.addEventListener("pointerlockchange", () => {
     $("#lock-hint").hidden = state.paused || isTouch || document.pointerLockElement === canvas || state.room?.phase !== "playing";
   });
   document.addEventListener("mousemove", (event) => {
-    if ($<HTMLDialogElement>("#options").open || state.tabletOpen || state.paused || document.pointerLockElement !== canvas || state.room?.phase !== "playing") return;
+    if (state.room?.duel || $<HTMLDialogElement>("#options").open || state.tabletOpen || state.paused || document.pointerLockElement !== canvas || state.room?.phase !== "playing") return;
     if (Math.abs(event.movementX) > 250 || Math.abs(event.movementY) > 250) return;
     state.yaw -= event.movementX * 0.0022 * options.sensitivity;
     state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch - event.movementY * 0.0022 * options.sensitivity));
   });
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (state.paused || state.room?.phase !== "playing" || state.lookPointer !== -1) return;
+    if (state.room?.introMs || state.paused || state.room?.phase !== "playing" || state.lookPointer !== -1) return;
     if (!isTouch && document.pointerLockElement === canvas && event.button === 0) {
       actions.useItem();
       return;

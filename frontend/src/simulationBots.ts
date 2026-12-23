@@ -143,7 +143,7 @@ export class SimulationBots {
       const door=DOORS.find(d=>room.closed.includes(d.id) && distance(d,p)<1.75 &&
         agent.route.slice(-4).some(pt=>Math.abs(pt.x-d.x)<.35 && Math.abs(pt.z-d.z)<.7));
       const danger=!hunter && distance(p,monster)<9 && visible(p,monster);
-      const defend=danger && !room.flashlightJammed && !p.safe && (now/1000+survivors.indexOf(p))%5<3.1;
+      const defend=danger && (!room.flashlightJammed || room.flashlightFlicker) && !p.safe && (now/1000+survivors.indexOf(p))%5<3.1;
       const aim=defend ? monster : arrived || door ? door??goal : agent.route.at(-2)??step;
       const yaw=p.yaw+Math.max(-.55,Math.min(.55,wrapAngle(yawTo(aim.x-p.x,aim.z-p.z)-p.yaw)));
       const aligned=(t:Point)=>Math.abs(wrapAngle(yawTo(t.x-p.x,t.z-p.z)-yaw))<.25;
@@ -155,7 +155,7 @@ export class SimulationBots {
       if(door) agent.label="Abre la puerta";
       const sprint=agent.running && !arrived && !door;
       const light=inLight(p.x,p.z);
-      const speed=hunter ? room.rageIn ? 6.45 : room.monsterDashing ? (light?SPEED.monsterPowerLightRun:SPEED.monsterPowerRun)
+      const speed=hunter ? room.rageIn ? SPEED.monsterRage : room.monsterDashing ? (light?SPEED.monsterPowerLightRun:SPEED.monsterPowerRun)
         : light?SPEED.monsterLightWalk:SPEED.monsterDarkWalk : sprint?SPEED.run:SPEED.walk;
       const move=arrived || door ? 0 : Math.min(1,speed*dt/Math.max(.001,distance(step,p)));
       client.emit("player:state",{x:p.x+(step.x-p.x)*move,z:p.z+(step.z-p.z)*move,yaw,sprint,

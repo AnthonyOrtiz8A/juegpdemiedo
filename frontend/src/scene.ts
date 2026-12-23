@@ -1,3 +1,5 @@
+import { duelView } from "./duelScene";
+import { DECIDE_MS } from "../../shared/duel";
 import {WardEffects} from "./wardEffects";
 import {options} from "./preferences";
 import { firstPersonArm, orderly, survivor } from "./characters";
@@ -5,9 +7,10 @@ import { ease, follow, pulse, Slide, type Gesture } from "./animation";
 import { impact } from "./actionMotion";
 import { HospitalOcclusion } from "./occlusion";
 import { serviceWing, WingMotion } from "./wing";
+import { addLaboratory } from "./labEscape";
 import { batchHospital, makeDrape, monitor } from "./hospital";
 import * as THREE from "three";
-import { pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
+import { collisionLayout, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 import type { PickupKind, PickupView, PlayerView, RoomView, Role } from "./types";
 
@@ -602,6 +605,7 @@ export class HospitalScene {
   private readonly highlightFrame: THREE.LineSegments;
   private readonly highlightMaterial: THREE.LineBasicMaterial;
   private readonly avatars = new Map<string, Remote>();
+  private laboratory!:ReturnType<typeof addLaboratory>;
   private readonly occlusion = new HospitalOcclusion();
   private readonly pickups = new Map<string, THREE.Group>();
   private readonly flares: FlareLight[] = [];
@@ -616,7 +620,53 @@ export class HospitalScene {
   private variant=Math.floor(Math.random()*3);
   private observed="";
   wing!:WingMotion;
+  private grapple?: {id:string;key:string;view:ReturnType<typeof duelView>;push:number;strike:number};
+  private duelCamera=false;
+  private syncGrapple(room:RoomView){
+    const h=room.players.find(p=>p.id===room.grapple);
+    const m=room.players.find(p=>p.role==="monster");
+    if(!room.duel && this.duelCamera){
+      this.duelCamera=false;
+      this.camera.fov=76;
+      this.camera.updateProjectionMatrix();
+    }
+    if(!h || !m || h.x===null || h.z===null || m.x===null || m.z===null){
+      this.grapple=undefined;
+      return;
+    }
+    const key=[h.id,h.x,h.z,m.x,m.z,...room.closed,"|",...room.blocked].join(",");
+    if(this.grapple?.key!==key){
+      const view=duelView({x:h.x,z:h.z},{x:m.x,z:m.z},m.yaw,collisionLayout(room.closed,room.blocked));
+      this.grapple={id:h.id,key,view,push:0,strike:0};
+    }
+  }
+  renderDuel(ms:number,escaped:boolean|undefined,dt:number){
+    const g=this.grapple;
+    if(!g)return;
+    const {x,y,z,cx,cy,cz}=g.view;
+    const finish=escaped===undefined?0:ease(ms,DECIDE_MS,DECIDE_MS+380);
+    g.push=escaped?finish:0;
+    g.strike=escaped?0:finish;
+    if(!this.duelCamera){
+      this.duelCamera=true;
+      this.setZoom(false,true);
+      this.setFlashlight(false);
+      this.setHighlight(null);
+      this.hands(0,0,false,false,false);
+    }
+    const camera=this.camera;
+    camera.position.set(cx,cy,cz);
+    camera.lookAt(x,y+1.04,z);
+    const dist=Math.hypot(cx-x,cy-y-1.04,cz-z);
+    const fov=THREE.MathUtils.clamp(2*Math.atan(Math.max(1.6,1.36/camera.aspect)/dist)*180/Math.PI,48,108);
+    if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
+    this.update(dt);
+    this.render();
+  }
+  shatterGlass(){this.laboratory.shatter();}
   syncEquipment(room:RoomView,me:PlayerView){
+    if(room.gateHits!==undefined)this.laboratory.strike(room.gateHits);
+    this.syncGrapple(room);
     this.wing.view=room.shift;
     this.setExitOpen(room.shift.exitIn===0);
     this.effects.sync(room);
@@ -919,9 +969,11 @@ export class HospitalScene {
     for (const o of OBSTACLES) {
       if (o.kind !== "wall") continue;
       const shaft = o.id.startsWith("shaft-");
-      const lower=o.id.startsWith("basement-") && o.id!=="basement-wall";
-      const height = shaft || lower ? 4.1+RISE : 4.1;
-      const y = lower ? -RISE : shaft ? 0 : floorY(o.x);
+      if(o.id==="lab-back") continue; // La cámara de contención ya incluye su pared.
+      const lower=o.id.startsWith("basement-");
+      const labWall=o.id.startsWith("lab-bank-") || o.id.startsWith("lab-stair-");
+      const height = labWall ? 4.25+RISE : shaft || lower ? 4.1+RISE : 4.1;
+      const y = labWall ? -2*RISE : lower ? -RISE : shaft ? 0 : floorY(o.x);
       this.box(this.scene,[o.w,height,o.d],[o.x,y+height/2-.05,o.z],wall);
       if ((Math.abs(o.x) !== 2.2 && o.x !== 27) || o.d < .36) continue;
       const side = Math.sign(o.x);
@@ -929,6 +981,15 @@ export class HospitalScene {
       this.box(this.scene,[.045,.14,o.d],[face-side*.02,y+.055,o.z],char);
       this.box(this.scene,[.09,.22,o.d-.16],[face-side*.04,y+1.2,o.z],ivory);
       this.box(this.scene,[.012,.082,o.d-.2],[face-side*.089,y+1.2,o.z],y ? surgical : side>0 ? east : blue);
+    }
+
+    for(const {x,z,from,to} of PASSAGES){
+      this.box(this.scene,[PASSAGE_WIDTH,1.46,.45],[x,3.33,z],wall);
+      for(const side of [-1,1]){
+        this.box(this.scene,[.085,2.6,.5],[x+side*PASSAGE_WIDTH/2,1.3,z],teal);
+        this.sign(SECTORS[side>0?to:from].toUpperCase(),x,2.85,z+side*.235,
+          side>0?0:Math.PI,PASSAGE_WIDTH,"#176566");
+      }
     }
 
     // Fluorescentes largos de techo, con carcasa metálica y panel emisivo.
@@ -948,7 +1009,7 @@ export class HospitalScene {
     this.buildExit(char, silver, rust);
 
     for (const obstacle of OBSTACLES) {
-      if (obstacle.kind === "wall" || obstacle.kind==="drawer") continue;
+      if (obstacle.kind === "wall" || obstacle.kind==="drawer" || obstacle.kind==="fixture") continue;
       if (obstacle.kind === "console") {
         const {x,z,w,d} = obstacle;
         this.box(this.scene,[w-.1,1.41,.045],[x,1.64,.067],PICKUP_MATS.case);
@@ -980,7 +1041,7 @@ export class HospitalScene {
       const housing = new THREE.Group();
       housing.position.set(cam.x, floorY(cam.x)+(cam.height ?? 3.24), cam.z);
       housing.rotation.y = cam.yaw;
-      const stem = 3.91 - (cam.height ?? 3.24);
+      const stem = (cam.x<=LAB.landing?4.3:3.91) - (cam.height ?? 3.24);
       this.box(housing,[.055,stem,.055],[0,.145+stem/2,.26],silver);
       this.box(housing,[.26,.21,.42],[0,.075,.33],ivory);
       this.box(housing,[.18,.14,.08],[0,.075,.092],screen);
@@ -995,6 +1056,7 @@ export class HospitalScene {
     const doors = [...this.closetDoors.values()].map(({ door }) => ({ door, frame: door.parent! }));
     for (const { door } of doors) door.removeFromParent();
     serviceWing(this.scene,this.box.bind(this),this.sign.bind(this),{char,silver,wall,blue,east,teal,ivory,screen,woodDark,ceiling,ember});
+    this.laboratory=addLaboratory(this.scene);
     batchHospital(this.scene, first);
     // Las matrices de estos lotes ya son definitivas. No registrar luces,
     // personajes, auras ni las hojas móviles de los armarios.
@@ -1004,7 +1066,7 @@ export class HospitalScene {
         if (object instanceof THREE.Mesh) this.occlusion.track(object);
       });
     }
-    this.scene.add(...this.cameraLights);
+    this.scene.add(this.laboratory.seal,this.laboratory.shards,...this.cameraLights);
     for (const { door, frame } of doors) frame.add(door);
     this.buildPanels();
     this.wing=new WingMotion(this.scene,this.box.bind(this),silver,char);
@@ -1094,6 +1156,7 @@ export class HospitalScene {
   private readonly panels = new Map<string, { left: THREE.Mesh; right: THREE.Mesh; open: boolean; kicked:number; slide:Slide }>();
 
   syncDoors(closed: string[]): void {
+    this.laboratory.sync(closed.includes(LAB_GATE.id));
     for (const [id,pair] of this.panels) {
       const open=!closed.includes(id);
       if (!open) pair.kicked=-Infinity;
@@ -1646,6 +1709,7 @@ export class HospitalScene {
 
   update(dt: number): void {
     this.time += dt;
+    this.laboratory.update(dt);
     this.wing.advance(dt,this.time,options.flicker);
     this.effects.update(dt);
     const zoom=this.lens.advance(this.zoomTarget,dt,28);
@@ -1722,6 +1786,21 @@ export class HospitalScene {
       this.monster.rotation.y = this.monsterState.yaw;
       this.hunter.animate(this.time, dt, dx, dz, target.running, target.stunned,this.attack);
     }
+    const grip=this.grapple;
+    if(grip){
+      const human=this.avatars.get(grip.id);
+      const {human:a,monster:b,yaw}=grip.view;
+      if(human && human.model.group.visible){
+        human.model.group.position.set(a.x,floorY(a.x)+footLevel,a.z);
+        human.model.group.rotation.set(0,yaw,0);
+        human.model.struggle(this.time,grip.push,grip.strike);
+      }
+      if(this.monster.visible){
+        this.monster.position.set(b.x,floorY(b.x)+footLevel,b.z);
+        this.monster.rotation.y=yaw+Math.PI;
+        this.hunter.struggle(this.time,grip.push,grip.strike);
+      }
+    }
     for (const mesh of this.pickups.values()) {
       const label: THREE.Sprite = mesh.userData.label;
       const distance = this.camera.position.distanceTo(mesh.position);
@@ -1769,11 +1848,16 @@ export class HospitalScene {
       const lower=THREE.MathUtils.smoothstep(-eye.x,14.5,22.5);
       const fill=(.73-lower*.47)*(.13+.87*power(eye.x,eye.z));
       for(const light of this.hallLights)light.intensity=THREE.MathUtils.damp(light.intensity,light.userData.strength*fill,9,dt);
-      this.emergency.color.setHex(alarm?0xff270d:lower>.5?0xff9940:0xc2d0c2);
+      const lab=eye.x<LAB.top;
+      this.emergency.color.setHex(alarm?0xff270d:lab?0x73efed:lower>.5?0xff9940:0xc2d0c2);
       if(alarm)this.emergency.position.set(eye.x,eye.y+1.33,eye.z);
+      else if(lab){
+        const x=Math.max(LAB.chamber,eye.x-1);
+        this.emergency.position.set(x,floorY(x)+3,LAB.z);
+      }
       else if(lower>.5)this.emergency.position.set(-24,-1.32,-24);
       else this.emergency.position.set(-5.3,2.8,-26);
-      this.emergency.intensity=(alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
+      this.emergency.intensity=(alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
     }
     this.flickerLights.forEach((lamp, lampIndex) => {
       const base = Number(lamp.userData.baseIntensity ?? 9);

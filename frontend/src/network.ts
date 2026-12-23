@@ -1,3 +1,4 @@
+import { expandSnapshot, snapshotVersion } from "../../shared/snapshot";
 import type {Difficulty, TeamSignal, TurnReport} from "../../shared/map";
 import {options} from "./preferences";
 import { io, type Socket } from "socket.io-client";
@@ -68,6 +69,8 @@ export interface JammedEvent {
 }
 
 export interface DashedEvent {
+  x: number;
+  z: number;
   name: string;
 }
 
@@ -118,6 +121,7 @@ export function connectPlayer(): Socket {
     path: socketPath,
     addTrailingSlash: socketPath !== "/api/game",
     transports: ["websocket"],
+    auth: { snapshot: snapshotVersion },
     forceNew: true,
     timeout: 8000,
     reconnectionAttempts: Infinity,
@@ -140,7 +144,7 @@ export const net = {
     socket.emit("profile:set",options.look);
   },
   startGame(level: Difficulty, acknowledge: (result: ActionResult) => void): void {
-    socket.emit("game:start", level, acknowledge);
+    socket.emit("game:start", {level, intro:true}, acknowledge);
   },
   returnToLobby(): void {
     socket.emit("room:lobby");
@@ -224,14 +228,17 @@ export function bindNetwork(handlers: NetworkHandlers): void {
     state.signal = { ...signal, until:performance.now()+8500 };
     playEffect(signal.kind==="help" ? "help" : "signal");
   });
-  socket.on("world:sound",({x,z,kind})=>spatialSound(x,z,kind));
+  socket.on("world:sound",({x,z,kind})=>{
+    if(kind==="gateHit" || kind==="gateBreak")getScene().react("strike",state.me?.role==="monster");
+    spatialSound(x,z,kind);
+  });
   socket.on("equipment:notice",(message:string)=>showToast(message));
   socket.on("connect_error", () => updateConnection(false));
-  socket.on("room:update", (room: RoomView) => handlers.onRoomUpdate(room));
+  socket.on("room:update", (room: RoomView) => handlers.onRoomUpdate(expandSnapshot(room)));
   socket.on("game:started", () => {
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     unlockAudio();
-    playEffect("start");
+
   });
   socket.on("parts:received", (name: string) => showToast("Recibiste las piezas de " + name + ".",3200));
   socket.on("player:snap", (data: { x: number; z: number; lives?: number; yaw?:number }) => {
@@ -276,9 +283,9 @@ export function bindNetwork(handlers: NetworkHandlers): void {
   });
   socket.on("hiding:found", (event: HidingFoundEvent) => showToast(`El monstruo abrió el refugio de ${event.name}.`));
   socket.on("hiding:open", ({ id }: { id: string }) => getScene().openRefuge(id));
-  socket.on("hiding:searched", () => {
+  socket.on("hiding:searched", ({kind}: {kind: "bed" | "closet"}) => {
     showToast("Algo está registrando tu escondite…", 2000);
-    playEffect("search");
+    if (kind === "closet") playEffect("search");
   });
   socket.on("flare:used", (event: FlareUsedEvent) => {
     getScene().reach(event.playerId,event.playerId===socket.id,"throw");
@@ -299,14 +306,14 @@ export function bindNetwork(handlers: NetworkHandlers): void {
     }
   });
   socket.on("monster:jammed", (event: JammedEvent) => {
-    showToast(event.name === state.me?.name ? `Interferencia: ${event.pulses ?? 8} parpadeos y después oscuridad.` : "Las linternas parpadean. El monstruo está cerca.", 3200);
+    showToast(event.name === state.me?.name ? `Las linternas parpadean durante 5 s. Avanza entre destellos.` : "Las linternas parpadean. El monstruo está cerca.", 3200);
     getScene().react("jam",state.me?.role==="monster");
     playEffect("jam");
   });
   socket.on("monster:dashed", (event: DashedEvent) => {
     if (event.name === state.me?.name) showToast("Encarre activo. Eres más rápido que los supervivientes.", 2200);
     else showToast("Algo acelera en la oscuridad.", 1800);
-    playEffect("dash");
+    spatialSound(event.x,event.z,"dash");
   });
   socket.on("player:scared", (event: ScaredEvent) => {
     getScene().react("strike",state.me?.role==="monster");

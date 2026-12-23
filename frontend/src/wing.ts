@@ -1,5 +1,5 @@
 import * as T from "three";
-import { DRAWERS, GLASS, SERVICE_STAIRS, TIPPABLE, RISE, floorY, type ShiftView } from "../../shared/map";
+import { LAB, DRAWERS, GLASS, SERVICE_STAIRS, TIPPABLE, RISE, floorY, type ShiftView } from "../../shared/map";
 
 type Vec=[number,number,number];
 type Box=(parent:T.Object3D,size:Vec,pos:Vec,mat:T.Material)=>T.Mesh;
@@ -28,11 +28,34 @@ export function serviceWing(scene:T.Scene,box:Box,sign:Sign,m:Record<string,T.Ma
     sign("−1    /    GENERADOR",-14.22,2.9,z,Math.PI/2,2.45,"#904713");
     sign(z===-5?"01    /    TALLER":"01    /    MORGUE",-22.6,y+3.24,z,-Math.PI/2,2.4,"#305750");
   }
+  // Escalera del sótano a la cámara de aislamiento.
+  const run=LAB.top-LAB.landing,mid=(LAB.top+LAB.landing)/2;
+  const slope=Math.atan2(RISE,run),span=Math.hypot(run,RISE);
+  for(let i=0;i<24;i++){
+    const x=LAB.top-run*(i+.5)/24;
+    b([run/24+.006,.25,3],[x,floorY(x)-.125,LAB.z],char);
+    b([.06,.018,2.94],[x-.125,floorY(x)+.006,LAB.z],i%4?silver:cyan);
+  }
+  b([span+.1,.2,3],[mid,y*1.5+4.1,LAB.z],ceiling).rotation.z=slope;
+  for(const side of [-1,1]){
+    const z=LAB.z+side*1.38;
+    b([span,.07,.07],[mid,y*1.5+1,z],silver).rotation.z=slope;
+    for(let j=0;j<5;j++){
+      const x=LAB.top-.25-j*1.86;
+      b([.06,1,.06],[x,floorY(x)+.5,z],silver);
+      b([.34,.08,.05],[x,floorY(x)+.4,LAB.z+side*1.46],cyan);
+    }
+  }
+  b([.18,1.08,3],[LAB.top,y+3.55,LAB.z],char);
+  sign("−2   ↓   LABORATORIO",LAB.top+.11,y+3.46,LAB.z,Math.PI/2,2.9,"#176566");
+  sign("←    LAB 02",-28.5,y+2.25,-20.98,0,2.45,"#176566");
   // Tuberías de alta presión, rejillas del motor y línea de evacuación.
   for(let k=0;k<3;k++){
-    const pipe=new T.Mesh(new T.CylinderGeometry(.09,.09,56,8),[east,teal,silver][k]);
-    pipe.position.set(-31.97,y+2.35+k*.3,-18);pipe.rotation.x=Math.PI/2;scene.add(pipe);
-    for(let j=0;j<12;j++) b([.38,.23,.09],[-32.04,y+2.35+k*.3,7-j*4.5],char);
+    for(const [a,end] of [[-46.5,LAB.z-1.55],[LAB.z+1.55,10.5]]){
+      const pipe=new T.Mesh(new T.CylinderGeometry(.09,.09,end-a,8),[east,teal,silver][k]);
+      pipe.position.set(-31.97,y+2.35+k*.3,(a+end)/2);pipe.rotation.x=Math.PI/2;scene.add(pipe);
+      for(let z=a+.25;z<end;z+=4.5)b([.38,.23,.09],[-32.04,y+2.35+k*.3,z],char);
+    }
   }
   for(const z of [-43,-32,-23,-16,-5]){
     b([2.3,.1,.3],[-24.6,y+3.9,z],char);

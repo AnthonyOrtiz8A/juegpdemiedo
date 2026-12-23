@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { floorY, wardAt, WEST_EDGE, BASE_EDGE, LANDING } from "../../shared/map";
+import { floorY, wardAt, LAB, WEST_EDGE, BASE_EDGE, LANDING } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 
 // Bake static transforms once. Keep separate sections for frustum culling.
@@ -13,7 +13,7 @@ export function batchHospital(scene: THREE.Scene, first: number): void {
       const x=mesh.matrixWorld.elements[12], z=mesh.matrixWorld.elements[14];
       // No mezclar mobiliario de cuartos distintos en una misma llamada.
       const ward = (Math.abs(x)>2.5 && x<BASE_EDGE || x>27.3) ? wardAt(x,z) : undefined;
-      const section = ward?.id ?? (x<WEST_EDGE ? "lower" : x>=LANDING ? "upper" : x>=BASE_EDGE ? "stairs" : "hall") + Math.floor(z/14);
+      const section = ward?.id ?? (x<LAB.top ? "lab" : x<WEST_EDGE ? "lower" : x>=LANDING ? "upper" : x>=BASE_EDGE ? "stairs" : "hall") + Math.floor(z/14);
       const shape = mesh.geometry instanceof THREE.BoxGeometry ? "box" : JSON.stringify(mesh.geometry.parameters);
       const key = [shape, section, mesh.material.id, mesh.castShadow, mesh.receiveShadow].join("/");
       const list = batches.get(key) ?? [];

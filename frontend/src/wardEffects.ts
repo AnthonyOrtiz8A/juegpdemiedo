@@ -86,15 +86,16 @@ export class WardEffects {
       const slide=this.slides.get(d.id)!;
       const actor=room.players.find(p=>p.activity?.target===d.id);
       const work=actor ? this.motion.get(actor.id) : null;
-      if (work?.kind==="push") {
+      const moving=work?.kind==="push" || work?.kind==="pull";
+      if (moving) {
         const amount=T.MathUtils.smoothstep(work.progress,0,1);
-        cart.position.z=slide.value=d.z+1.85*(1-amount);
+        cart.position.z=slide.value=d.z+1.85*(work.kind==="pull"?amount:1-amount);
         slide.velocity=0;
       } else {
         const rest=d.z+(room.blocked.includes(d.id) ? 0 : 1.85);
         cart.position.z=slide.advance(rest,dt,19);
       }
-      const sway=work?.kind==="push" ? -.014*Math.sin(work.progress*Math.PI*2) : 0;
+      const sway=moving ? -.014*Math.sin(work.progress*Math.PI*2) : 0;
       cart.rotation.x=T.MathUtils.damp(cart.rotation.x,.068*impact(work)+sway,22,dt);
       cart.position.y=floorY(cart.position.x)+.5*Math.abs(Math.sin(cart.rotation.x));
     }

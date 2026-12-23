@@ -1,9 +1,12 @@
+import { GATE_HITS } from "../../shared/intro";
+import { syncDuel, renderDuel } from "./duel";
+import { syncIntro, renderIntro } from "./intro";
 import { follow, pulse } from "./animation";
 import { impact } from "./actionMotion";
 import { createMeter } from "./meter";
 import {options} from "./preferences";
-import { syncShift, behind, peek, shiftAction, showJournal } from "./shift";
-import { nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, LOCKS, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
+import { syncShift, peek, shiftAction, showJournal } from "./shift";
+import { nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, LOCKS, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
 import { soundStep, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
 import { $, canvas, isTouch, shell } from "./dom";
@@ -20,7 +23,7 @@ const obstacleLabels: Record<string, string> = { bed: "cama", gurney: "camilla",
 let layout = OBSTACLES;
 let lastClosed = "-";
 const OUTLINE_RANGE = 5;
-const REACH = { pickup: 1.9, hide: 1.6, vault: 1.3, player: 2.4, scare: 2.2 };
+const REACH = { pickup: 1.9, hide: 1.6, vault: 1.3, player: 2.4, scare: SCARE_RANGE };
 
 export function closeTablet(): void {
   if (!state.tabletOpen) return;
@@ -34,7 +37,7 @@ export function closeTablet(): void {
 
 export function toggleTablet(): void {
   const me = state.me;
-  if (!playing() || state.vault || me?.carriedBy || !me || me.role !== "survivor" || (!me.hasTablet && !me.caught) || me.activity || me.hidden) return;
+  if (!playing() || state.vault || me?.carriedBy || !me || me.role !== "survivor" || (!me.hasTablet && !me.caught) || me.activity) return;
   unlockAudio();
   if (state.tabletOpen) {
     closeTablet();
@@ -54,6 +57,7 @@ export function toggleTablet(): void {
 }
 
 export function setPaused(next: boolean): void {
+  if (next && state.room?.introMs) return;
   if (state.paused === next) return;
   state.paused = next;
   if (next){meter(performance.now(),false);syncShift();}
@@ -70,6 +74,8 @@ export function resetToSetup(): void {
   const scene = getScene();
   $("#watch").hidden=$("#activity").hidden=true;
   shell.classList.remove("watching");
+  syncIntro(0,scene);
+  syncDuel(undefined,false);
   state.room = null;
   syncShift();
   state.me = undefined;
@@ -149,6 +155,9 @@ export function enterPhase(next: GamePhase): void {
 const carriedTarget = {x:0,z:0};
 let hideMotion: { start: number; x: number; z: number; eye: number } | null = null;
 export function renderRoom(next: RoomView): void {
+  const previousDuel=state.room?.duel;
+  const leavingIntro = !!state.room?.introMs && !next.introMs;
+  const radioEnded = !!state.room?.radioMs && !next.radioMs;
   const previous = state.me;
   const scene = getScene();
   state.room = next;
@@ -164,6 +173,29 @@ export function renderRoom(next: RoomView): void {
   $<HTMLButtonElement>("#create-room").disabled = true;
   $<HTMLButtonElement>("#join-room").disabled = true;
   enterPhase(next.phase);
+  const fresh=next.duel?.id!==previousDuel?.id;
+  if(fresh){
+    resetInput();
+    state.vault=null;
+    closeTablet();
+    if(next.duel){
+      $<HTMLDialogElement>("#journal").close();
+      $<HTMLDialogElement>("#options").close();
+      if(state.paused && !next.practice)setPaused(false);
+    }
+    const self=state.me;
+    if(self && self.x!==null && self.z!==null){
+      state.pos.x=self.x; state.pos.z=self.z;
+    }
+  }
+  syncDuel(next.duel,fresh,next.paused);
+  syncIntro(next.introMs ?? 0,scene,next.radioMs,state.me?.role==="monster");
+  if (radioEnded && next.practice && state.paused && next.phase==="playing") socket.emit("practice:pause",true);
+  if (leavingIntro) {
+    if(state.me?.role==="monster" && next.phase==="playing")scene.shatterGlass();
+    resetInput();
+    if (next.practice && document.hidden && next.phase==="playing") setPaused(true);
+  }
   if(next.phase!=="won")shell.classList.remove("escaped");
   syncShift();
   scene.setTitleMode(next.phase === "lobby");
@@ -199,8 +231,11 @@ export function renderRoom(next: RoomView): void {
     scene.resetEffects();
     state.simReady = true;
     resetInput();
-    if (me.role === "monster") hud.showToast(isTouch ? "Sigue los ruidos y toca la calavera para atacar." : "Sigue los ruidos y ataca de cerca con Q.", 3600);
   }
+  if (!next.introMs && next.phase==="playing" && me.role==="monster" && (leavingIntro || previous?.role!=="monster"))
+    hud.showToast(next.gateHits!==undefined ?
+      (isTouch?"Acércate a la compuerta y toca Golpear tres veces.":"Acércate a la compuerta y golpéala tres veces con Q o clic izquierdo.") :
+      (isTouch?"Sigue los ruidos y toca la calavera para atacar.":"Sigue los ruidos y ataca de cerca con Q."), 4200);
 
   const role = me.role;
   if (role !== state.lastHudKey) {
@@ -214,17 +249,17 @@ export function renderRoom(next: RoomView): void {
   scene.setPanel(next.panel);
   scene.syncEquipment(next,me);
   if (state.tabletOpen && (next.phase !== "playing" || role !== "survivor" || (!me.caught && (!me.hasTablet || me.battery<=0)) ||
-      me.respawning || me.hidden || me.carriedBy)) closeTablet();
+      me.respawning || (previous?.hidden && !me.hidden) || me.carriedBy)) closeTablet();
   if (watching && !next.players.some(p=>p.id===state.watchId && !p.caught)) {
     state.watchId=next.players.find(p=>p.role==="survivor" && !p.caught)?.id??"";
   }
-  scene.setPlayers(next.players, me.id, state.tabletOpen,watching && !state.tabletOpen ? state.watchId : "");
+  scene.setPlayers(next.players, me.id, state.tabletOpen || !!next.duel,watching && !state.tabletOpen ? state.watchId : "");
   if (state.tabletOpen) hud.updateSignal();
   scene.setPickups(next.pickups);
   scene.setBattery(me.battery);
 
   const monster = next.players.find((player) => player.role === "monster");
-  if (role === "monster" || !monster || monster.x === null || monster.z === null) {
+  if ((role === "monster" && !next.duel) || !monster || monster.x === null || monster.z === null) {
     scene.setMonsterTarget(0, 0, 0, false, false, false);
   } else {
     // La profundidad de la escena oculta al celador detrás de muros y puertas.
@@ -402,9 +437,21 @@ function updateInteractionTarget(): void {
           equipment("camera",String(i),cam.x,cam.z,cam.height??3.24,
             (monster?"Romper":"Reparar")+" cámara "+(i+1),2.6,.66);
         });
-        if(!monster) for(const d of CARTS) if(!room.blocked.includes(d.id)){
-          const cart=cartAt(d,false);
-          equipment("push",d.id,cart.x,cart.z,.68,"Empujar y bloquear "+roomName(d),2.2,1.12);
+        if(!monster) for(const d of CARTS){
+          const blocked=room.blocked.includes(d.id);
+          const cart=cartAt(d,blocked);
+          equipment(blocked?"pull":"push",d.id,cart.x,cart.z,.68,
+            blocked?"Retirar mueble":"Empujar y bloquear "+roomName(d),2.2,1.12);
+        }
+      }
+      if(monster && room.gateHits!==undefined){
+        const d=LAB_GATE;
+        const distance=aimDistance(d.x,d.z,1.55,9,d.id);
+        if(distance!==null){
+          const target=withReach({id:d.id,action:"Q",label:"Golpear compuerta · "+room.gateHits+"/"+GATE_HITS,
+            x:d.x,z:d.z,width:d.w,height:3.24,depth:d.d,y:1.62,color:0xffbc70},d.x-pos.x,2.15);
+          target.reachable=target.reachable && pos.x<d.x && Math.abs(pos.z-d.z)<=1.55;
+          offer(target,-2);
         }
       }
       for (const door of DOORS) {
@@ -412,6 +459,8 @@ function updateInteractionTarget(): void {
         if (distance === null) continue;
         const closed = room.closed.includes(door.id);
         const key=LOCKS[door.id];
+        // Desde dentro se interactúa con el mueble, sin que la puerta capture el botón.
+        if(!monster && room.blocked.includes(door.id) && (pos.x-door.x)*Math.sign(door.x)>0) continue;
         const label=room.blocked.includes(door.id) ? monster?"Derribar puerta":"Puerta bloqueada" :
           closed && key && !monster && !room.cards.includes(key) ? "Falta tarjeta "+(key==="blue"?"azul":"ámbar") :
           (closed?"Abrir ":"Cerrar ")+roomName(door);
@@ -490,8 +539,9 @@ export function selectItem(item: Item): void {
 
 export function useItem(item = state.selectedItem): void {
   const {me, room} = state;
+  if(me?.role==="monster" && room?.gateHits!==undefined)return scare();
   if (!playing() || !me || !room || me.role !== "survivor" || me.caught || me.activity ||
-      me.hidden || me.carriedBy || state.vault || state.tabletOpen) return;
+      (me.hidden && item !== "tablet") || me.carriedBy || state.vault || state.tabletOpen) return;
   selectItem(item);
   switch (item) {
     case "flashlight":
@@ -560,7 +610,8 @@ export function interact(): void {
     }
     if (target.id === "hide-exit" || target.obstacle) {
       net.hide(target.obstacle?.id, (result) => {
-        if (result.ok) playEffect(me.role==="monster" ? "search" : "hide");
+        if (result.ok && me.role !== "monster") playEffect("hide");
+        if (result.ok && me.role === "monster" && target.obstacle?.hide === "closet") playEffect("search");
         if (result.message) hud.showToast(result.message, 2600);
       });
       return;
@@ -614,7 +665,7 @@ export function monsterJam(): void {
   if(!playing() || me?.role!=="monster")return;
   unlockAudio();
   if ((state.room?.monsterJamReadyIn ?? 0) > 0) {
-    hud.showToast("La interferencia todavía se está recargando.", 1500);
+    hud.showToast("El apagón todavía se está recargando.", 1500);
     return;
   }
   net.jam((result) => {
@@ -627,7 +678,7 @@ export function scare(): void {
   if (!playing() || !me || me.role !== "monster" || state.room?.monsterStunned) return;
   unlockAudio();
   if ((state.room?.monsterScareReadyIn ?? 0) > 0) {
-    hud.showToast("El monstruo aún se está recuperando.", 1500);
+    if(state.room?.gateHits===undefined)hud.showToast("El monstruo aún se está recuperando.", 1500);
     return;
   }
   const targetId = state.currentTarget?.action === "Q" && state.currentTarget.reachable ? state.currentTarget.playerId : undefined;
@@ -741,7 +792,7 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
   if (me.role === "monster") {
     if (room.monsterStunned) return { sprint: false, moving: false };
     const light = !room.shift.covered && inLight(state.pos.x, state.pos.z);
-    speed = room.rageIn>0 ? 6.45 : dashing ? (light ? SPEED.monsterPowerLightRun : SPEED.monsterPowerRun) : light ? SPEED.monsterLightWalk : SPEED.monsterDarkWalk;
+    speed = room.rageIn>0 ? SPEED.monsterRage : dashing ? (light ? SPEED.monsterPowerLightRun : SPEED.monsterPowerRun) : light ? SPEED.monsterLightWalk : SPEED.monsterDarkWalk;
     if(room.shift.slowed || nearStand(state.pos.x,state.pos.z,room.shift.tipped,layout))speed*=.4;
   } else {
     speed = me.injured || isCrouching() ? SPEED.injured : sprint ? SPEED.run : SPEED.walk;
@@ -790,6 +841,7 @@ function stride(now:number,dt:number,moving:boolean,running:boolean,leap:number,
   return view.height+.69*leap+(steady ? 0 : breathing-bob*Math.cos(phase*2)-.053*limp-.079*landing);
 }
 
+let nextTouchRender = 0;
 let meter: ReturnType<typeof createMeter>;
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -797,6 +849,23 @@ function frame(now: number): void {
   const dt = Math.min(0.05, Math.max(0.001, rawDt / 1000));
   state.lastFrame = now;
 
+  if(state.room?.duel){
+    if(!document.hidden && !state.paused && !state.room.paused && (!isTouch || now+1>=nextTouchRender)){
+      renderDuel(getScene(),state.room.duel,now,Math.min(.08,(now-state.lastRender)/1000));
+      state.lastRender=now;
+      nextTouchRender=Math.max(nextTouchRender,now-8)+1000/60;
+    }
+    return;
+  }
+  if (state.room?.introMs) {
+    const monster=state.me?.role==="monster";
+    if (!document.hidden && (monster ? now+1>=nextTouchRender : now-state.lastRender>=50)) {
+      if(monster)nextTouchRender=Math.max(nextTouchRender,now-8)+1000/60;
+      renderIntro(getScene(),now,Math.min(.1,(now-state.lastRender)/1000));
+      state.lastRender=now;
+    }
+    return;
+  }
   updateInteractionTarget();
   if (rawDt > 0 && rawDt < 100) state.smoothedFrame += (rawDt - state.smoothedFrame) * 0.06;
   if (!options.scale && now - state.qualityCheckAt > 1500 && !document.hidden) {
@@ -813,7 +882,7 @@ function frame(now: number): void {
     const result = simulate(dt);
     getScene().adjustStride(result.moving && result.sprint && !state.vault, dt);
     if (result.moving && !state.vault) soundStep(now,result.sprint,isCrouching(),me.role==="monster",me.injured);
-    if(!me.caught && !state.room?.shift.holding) breathe(now,me.stamina);
+    breathe(now,me.stamina,me.hidden || me.caught || !!state.room?.shift.holding);
     const survivor = me.role === "survivor";
     const scene = getScene();
     const motion=scene.advanceActions();
@@ -822,7 +891,7 @@ function frame(now: number): void {
     const height=stride(now,dt,result.moving,result.sprint,state.vault?.slide?0:leap,me);
     scene.hands(dt,state.bobPhase,result.moving && result.sprint && !state.vault,!!me.carrying,
       !state.tabletOpen && (!me.hidden || !!hideMotion) && !me.caught && !me.carriedBy,leap);
-    scene.setFlashlight(!behind() && !state.tabletOpen && survivor && state.flashlightOn && me.battery > 0 && !me.hidden && !me.caught && !state.room?.flashlightDisabled,!!me.activity);
+    scene.setFlashlight(!state.tabletOpen && survivor && state.flashlightOn && me.battery > 0 && !me.hidden && !me.caught && !state.room?.flashlightDisabled,!!me.activity);
     if (state.tabletOpen) {
       const cam = SECURITY_CAMERAS[state.tabletCam];
       scene.setPose(cam.x, cam.z, cam.yaw+state.pan, cam.pitch+state.tilt, cam.height ?? 3.24);
@@ -847,7 +916,7 @@ function frame(now: number): void {
       if (!steady) pitch-=.144*leap;
       if(motion && !steady){
         const force=Math.sin(motion.progress*Math.PI)**2;
-        if(motion.kind==="push") {pitch-=.13*force;eye-=.18*force;}
+        if(motion.kind==="push" || motion.kind==="pull") {pitch-=.13*force;eye-=.18*force;}
         if(motion.kind==="breach") {pitch+=.065*impact(motion)-.024*force;eye-=.15*force;}
       }
       const lean=!survivor && !me.activity?peek():0;
@@ -855,12 +924,12 @@ function frame(now: number): void {
         const pos=resolveMove(x+Math.cos(state.yaw)*lean*.35,z-Math.sin(state.yaw)*lean*.35,false,layout);
         x=pos.x;z=pos.z;
       }
-      scene.setPose(x,z,state.yaw+(behind()?Math.PI:0),pitch,eye,view.roll-lean*.08);
+      scene.setPose(x,z,state.yaw,pitch,eye,view.roll-lean*.08);
     }
 
     if (!me.caught && !me.activity && now - state.lastSend > 50) {
       state.lastSend = now;
-      net.playerState({ x: state.pos.x, z: state.pos.z, yaw: state.yaw, sprint: result.sprint && result.moving, flashlight: !behind() && survivor && state.flashlightOn && !me.hidden, beamYaw: state.yaw, pitch: state.pitch, crouching: survivor && isCrouching(), tablet: survivor && state.tabletOpen });
+      net.playerState({ x: state.pos.x, z: state.pos.z, yaw: state.yaw, sprint: result.sprint && result.moving, flashlight: survivor && state.flashlightOn && !me.hidden, beamYaw: state.yaw, pitch: state.pitch, crouching: survivor && isCrouching(), tablet: survivor && state.tabletOpen });
     }
 
     hud.updateRadar(now);
@@ -890,7 +959,13 @@ function frame(now: number): void {
 
   if (!document.hidden && (!state.paused || getScene().scaring) && now - state.lastRender >= (active || getScene().scaring || now-escapeStart<1400 ? 0 : 100)) {
     const scene = getScene();
-    scene.update(active ? dt : Math.min(.15,(now-state.lastRender)/1000));
+    if (isTouch && active) {
+      if (now + 1 < nextTouchRender) return;
+      const interval = 1000 / 60;
+      nextTouchRender = Math.max(nextTouchRender, now - interval / 2) + interval;
+    } else nextTouchRender = 0;
+    const elapsed = (now - state.lastRender) / 1000;
+    scene.update(active ? (isTouch ? Math.min(.05, elapsed) : dt) : Math.min(.15, elapsed));
     scene.render();
     meter(now,options.metrics && !state.paused && state.phase==="playing",state.tabletOpen);
     state.lastRender = now;

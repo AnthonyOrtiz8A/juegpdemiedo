@@ -294,7 +294,23 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
       hand.rotation.y=side*(.54*heal+.23*twist);
     }
   }
-  return { ...model, lamp, beam, animate, reach };
+  function struggle(t:number,push:number,fall:number){
+    lamp.visible=beam.visible=false;
+    const strain=.032*Math.sin(t*10)+.015*Math.sin(t*28);
+    const hip=.81+strain+.05*push-.18*fall, lean=-.21+strain-.21*push+.49*fall;
+    m.root.position.set(0,hip,0);
+    torso.rotation.set(lean,.08*Math.sin(t*6),.04*Math.sin(t*9));
+    head.rotation.set(.37-lean,.12*Math.sin(t*4),-.1*fall);
+    for(const {side,thigh,shin,foot,arm,forearm,hand} of joints){
+      bend(thigh,shin,foot,hip-.09,side*.27,.43,1);
+      thigh.rotation.z=side*.12;
+      foot.rotation.z=-side*.12;
+      bend(arm,forearm,hand,-.18-strain,.41+.19*push-.11*fall,.30,-1,lean);
+      arm.rotation.z=.11*side;
+      hand.rotation.x=-.46;
+    }
+  }
+  return { ...model, lamp, beam, animate, reach, struggle };
 }
 
 export function orderly() {
@@ -404,8 +420,8 @@ export function orderly() {
     gait.advance(dx,dz,model.group.rotation.y,dt,1.19+.31*prowling);
     const motion=ease(gait.speed,.05,1.8);
     prowling=follow(prowling,running && !stunned ? 1 : 0,9,dt);
-    recoil=follow(recoil,Number(stunned),stunned?19:8,dt);
-    const flinch=pulse(time-stunnedAt,0,.09,.46);
+    recoil=stunned?follow(recoil,1,19,dt):0;
+    const flinch=stunned?pulse(time-stunnedAt,0,.09,.46):0;
     const roar=pulse(time-roarAt,0,.26,.9);
     const strike=pulse(time-attackAt,0,.16,.64);
     const breath=Math.sin(time*2.47)+.35*Math.sin(time*4.1);
@@ -440,6 +456,50 @@ export function orderly() {
     }
   }
 
+  // Apoya un pie, carga el hombro y extiende el otro brazo hasta el cristal.
+  function escapePose(t:number,distance:number,first:number,second:number,last:number){
+    const up=ease(t,.65,2.75);
+    const stepA=ease(t,2.75,3.7),stepB=ease(t,3.55,4.62);
+    const step=stepA-stepB;
+    const gasp=pulse(t,1.52,2.32,3.14)+pulse(t,10.35,11.53,12.68);
+    const breath=Math.sin(3.18*t)+.36*Math.sin(6.43*t+.52);
+    const pullA=pulse(t,first-1.35,first-.32,first);
+    const pullB=pulse(t,second-1.12,second-.29,second);
+    const load=pulse(t,last-1.48,last-.42,last);
+    const left=pulse(t,first-.31,first,first+.72);
+    const right=pulse(t,second-.29,second,second+.57);
+    const both=ease(t,last-.4,last);
+    const blow=left+right+both;
+    const twist=pullA-pullB-left+right;
+    const tilt=-.76+.52*up+.036*breath+.21*gasp+.13*(pullA+pullB)-.19*load-.21*blow;
+    const hip=.65+.42*up-.08*step-.13*load-.057*blow+.018*breath;
+    m.root.position.set(.088*step+.055*twist,hip,0);
+    spine.rotation.set(tilt,.34*twist+.12*step,.055*Math.sin(2.65*t)+.09*twist);
+    head.rotation.set(-tilt-.12-.55*(1-up)+.28*gasp-.16*blow,
+      .36*pulse(t,2.38,3.05,4.2)-.29*pulse(t,7.2,7.96,8.83)-.18*twist,.08*breath-.14*step);
+    jaw.rotation.x=.1+.055*breath+.49*gasp+.24*blow+.18*load;
+    for(const {side,thigh,shin,foot,arm,forearm,hand} of joints){
+      const off=side<0;
+      const lift=off?pulse(t,2.75,3.2,3.7):pulse(t,3.55,4.08,4.62);
+      const forward=distance-2.05+(off?stepA:stepB)*.89-side*.12;
+      bend(thigh,shin,foot,hip-.103-.16*lift,forward,.54,1);
+      thigh.rotation.z=side*(.17+.12*load);
+      foot.rotation.z=-thigh.rotation.z;
+      foot.rotation.x-=.21*lift;
+      const wind=(off?pullA:pullB)+load;
+      const strike=(off?left:right)+both;
+      const brace=(off?right:left)*.46;
+      const reach=Math.max(strike,brace);
+      const wristY=.55+.14*up+.08*breath+.29*gasp+.69*wind;
+      const down=hip+.74*Math.cos(tilt)-wristY;
+      const depth=distance+.74*Math.sin(tilt)-.09;
+      bend(arm,forearm,hand,THREE.MathUtils.lerp(down,.05,reach),
+        THREE.MathUtils.lerp(.14-side*.24*step-.42*wind,depth,reach),.675,-1,tilt);
+      arm.rotation.z=side*(.13+.48*wind+.18*gasp+.06*breath);
+      hand.rotation.x+=.18-.92*reach+.14*wind;
+    }
+  }
+
   function lunge(t:number,variant:number,steady=false) {
     const delay=variant===2 ? .27 : 0;
     const rush=ease(t,delay,delay+.24);
@@ -458,7 +518,23 @@ export function orderly() {
       hand.rotation.x=-.27-.46*grab;
     }
   }
-  return { ...model, animate, lunge, react };
+  function struggle(t:number,push:number,attack:number){
+    const strain=.035*Math.sin(t*10)+.02*Math.cos(t*17);
+    const hip=1.01+strain-.13*attack, lean=-.42+strain+.65*push-.36*attack;
+    m.root.position.set(0,hip,0);
+    spine.rotation.set(lean,.08*Math.sin(t*6),.04*Math.sin(t*8));
+    head.rotation.set(-lean-.42+.51*push,.13*Math.sin(t*7),.09*Math.cos(t*5));
+    jaw.rotation.x=.29+.15*Math.sin(t*11)+.35*(push+attack);
+    for(const {side,thigh,shin,foot,arm,forearm,hand} of joints){
+      bend(thigh,shin,foot,hip-.104,side*.29,.54,1);
+      thigh.rotation.z=.19*side;
+      foot.rotation.z=-side*.19;
+      bend(arm,forearm,hand,.34+strain+.36*push,.56+.22*attack-.19*push,.675,-1,lean);
+      arm.rotation.z=side*(.025+.67*push);
+      hand.rotation.x=-.7;
+    }
+  }
+  return { ...model, animate, lunge, react, struggle, escapePose };
 
 }
 
@@ -503,7 +579,7 @@ export function firstPersonArm(side:-1|1,monster=false) {
       const hit=work?.kind==="breach" ? impact(work) : brace;
       const wire=work?.kind==="camera" ? brace : 0;
       const adjust=wire*Math.sin(t*21+side);
-      const push=work?.kind==="push" ? brace*Math.sin(t*5.4) : 0;
+      const push=work?.kind==="push" || work?.kind==="pull" ? brace*Math.sin(t*5.4) : 0;
       const swing=drive*(.5+.5*side*Math.sin(phase));
       const help=off?support:support*.34;
       const rise=Math.max(pickup,give,hide,heal,toss+wind,trigger,swipe,jam,brace,help,leap,drive);

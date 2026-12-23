@@ -46,13 +46,15 @@ Si tienes compañeros, pulsa **T** o toca el botón con el marcador. Apunta a un
 
 ## Partida
 
-El pasillo de Urgencias conecta las salas Oeste (azul) y Este (naranja). Las dos escaleras del lado este suben a Cirugía (verde). Puedes bajar al sótano por Mantenimiento o Morgue. Las dos escaleras conectan con el mismo pasillo de servicio. Usa E o toca el botón de acción para abrir y cerrar las puertas. Una puerta cerrada bloquea el paso, la luz y los ataques. El celador también puede abrirla.
+El pasillo de Urgencias conecta las salas Oeste (azul) y Este (naranja). Las dos escaleras del lado este suben a Cirugía (verde). Puedes bajar al sótano por Mantenimiento o Morgue. Las dos escaleras conectan con el mismo pasillo de servicio. Junto a la turbina, sigue el letrero LAB 02 y baja al laboratorio de contención del nivel −2. Usa E o toca el botón de acción para abrir y cerrar las puertas. Una puerta cerrada bloquea el paso, la luz y los ataques. El celador también puede abrirla.
 
 ### Cámaras de seguridad
 
-Los supervivientes empiezan en la sala de control de Oeste 1. Recoge la tableta frente a los monitores con E o con el botón Recoger. Una sola recogida da acceso a todo el equipo durante la partida. El celador aparece en el pasillo y no tiene acceso.
+Cada superviviente puede saltar la introducción con **Espacio** o **Saltar intro**. La transmisión sigue sonando mientras juega. El celador rompe el cristal a los 14 segundos y recibe el control dentro de la cámara de aislamiento. Los humanos que no hayan saltado la presentación quedan protegidos hasta el final de la transmisión de 33 segundos.
 
-Selecciona Tableta y pulsa Cámaras o usa Tab en PC. Puedes cambiar de canal tocando la pantalla, con las flechas o con las teclas del 1 al 8. Arrastra para orientar la cámara y pulsa Z o toca 2× para acercarte. Volver a seleccionar el canal restablece su vista. Cada participante usa su propia batería. Con una carga completa puedes usar la linterna 90 segundos o las cámaras 78 segundos. Mientras miras las cámaras, la linterna se apaga para evitar un consumo doble. Mientras consultas las cámaras, tu personaje se queda quieto y puede ser atacado. Cierra con Tab, Esc o la X.
+Los supervivientes empiezan en la sala de control de Oeste 1. Recoge la tableta frente a los monitores con E o con el botón Recoger. Una sola recogida da acceso a todo el equipo durante la partida. El celador empieza en el Laboratorio 02 del nivel −2. Acércate a la compuerta, mírala y golpéala tres veces con **Q**, clic izquierdo o **Golpear** en móvil. La escalera queda abierta para todos. En práctica, el celador controlado por el juego rompe la compuerta por su cuenta. El celador no tiene acceso a la tableta.
+
+Selecciona Tableta y pulsa Cámaras o usa Tab en PC. Los canales del 1 al 8 muestran Control, Pasillo, Radiología, Morgue, Salida, Cirugía, Generador y Laboratorio 02. Puedes cambiar de canal tocando la pantalla, con las flechas o con las teclas del 1 al 8. Arrastra para orientar la cámara y pulsa Z o toca 2× para acercarte. Volver a seleccionar el canal restablece su vista. Cada participante usa su propia batería. Con una carga completa puedes usar la linterna 90 segundos o las cámaras 78 segundos. Puedes consultar las cámaras bajo una cama o dentro de un armario. La tableta consume batería también en el escondite y se cierra si el celador te saca. Mientras miras las cámaras, la linterna se apaga para evitar un consumo doble. Mientras consultas las cámaras, tu personaje se queda quieto y puede ser atacado. Cierra con Tab, Esc o la X.
 
 El celador es visible a cualquier distancia si nada obstruye la vista.
 
@@ -67,19 +69,25 @@ Las cinco marcas de progreso se llenan en naranja al encontrar piezas y en verde
 5. Interactúa otra vez con el generador. Teclea los cuatro dígitos siguiendo el orden de los relés y pulsa **OK** o Intro. Una combinación incorrecta hace ruido.
 6. Sobrevive a la alarma de 25 segundos. Reúne a todos los supervivientes vivos en la salida del extremo norte de Urgencias. Puedes llegar antes de que termine la cuenta atrás.
 
+### Forcejeo
+
+Si al superviviente le quedan dos o tres vidas, el susto le quita una directamente. Solo cuando le queda una vida, el ataque con **Q** o el botón de susto inicia un forcejeo. El celador y su víctima pasan a tercera persona durante 6,5 segundos en el mismo lugar del ataque. Los demás jugadores pueden ver el forcejeo y seguir moviéndose. Ambos reciben los mismos seis pulsos. Haz clic izquierdo en PC o toca cualquier parte de la pantalla en móvil cuando la aguja cruce el centro de la franja verde. Cada pulso admite un intento y vale hasta 100 puntos según la precisión.
+
+Si el humano gana, empuja al celador hasta 1,8 metros y lo aturde 1,5 segundos. Conserva su vida. Si gana el celador, se aplica el susto. Los empates con puntos favorecen al humano. Si ninguno acierta, gana el celador. En práctica, la precisión del rival depende de la dificultad. El resto de la partida continúa durante el forcejeo.
+
 Cada superviviente empieza con tres vidas. Tras el susto a pantalla completa, reapareces con protección breve y conservas las piezas. Si pierdes la última vida, sales de la sala o agotas el plazo de reconexión, las piezas pasan a otro superviviente activo. Las ya instaladas permanecen en el tablero.
 
-El aro aparece brevemente cuando escuchas un crujido. El verde indica entre 11 y 22 metros, el amarillo de 5 a 11 y el rojo 5 o menos. La dirección corresponde al origen del sonido. Si juegas como celador, señala los ruidos de los supervivientes.
+El aro señala los pasos del celador. A menos de 5 metros, el aviso se actualiza aproximadamente cada 0,7 a 1 segundo. El verde indica entre 11 y 22 metros, el amarillo de 5 a 11 y el rojo 5 o menos. La dirección corresponde al origen del sonido. Si juegas como celador, señala los ruidos de los supervivientes.
 
-La linterna paraliza al monstruo 2 segundos y luego tiene 3 segundos de inmunidad al haz. La bengala lo detiene 4 segundos si estalla cerca y sin obstáculos. En la oscuridad gana velocidad. Hay baterías, botiquines y bengalas en el hospital. Cada salto tiene un 4 % de probabilidad de causar una torcedura. Los compañeros ven un aura roja alrededor de los heridos incluso a través de las paredes. Puedes curarte con un botiquín propio o de un compañero y esconderte en camas y armarios.
+La linterna paraliza al monstruo solo mientras el haz lo ilumina. Si vuelve a entrar en el haz, se paraliza de inmediato. La bengala lo detiene 4 segundos si estalla cerca y sin obstáculos. En la oscuridad gana velocidad. Hay baterías, botiquines y bengalas en el hospital. Cada salto tiene un 4 % de probabilidad de causar una torcedura. Los compañeros ven un aura roja alrededor de los heridos incluso a través de las paredes. Puedes curarte con un botiquín propio o de un compañero y esconderte en camas y armarios.
 
-Apunta a un herido y pulsa `E` para curarlo si tienes un botiquín. Si no tienes uno, puedes ayudarlo a caminar. Pierdes un 20 % de velocidad y haces ruido mientras lo ayudas. El monstruo camina erguido en dos patas y, al encarrar con `Shift`, se abaja y corre en cuatro patas. Usa **Q** para asustar, **Shift** para acelerar y **R** para cortar las linternas y oscurecer el sector. Puedes activar el apagón durante el aturdimiento de la linterna. La bengala bloquea ese poder. La recarga dura 15 segundos.
+Apunta a un herido y pulsa `E` para curarlo si tienes un botiquín. Si no tienes uno, puedes ayudarlo a caminar. Pierdes un 20 % de velocidad y haces ruido mientras lo ayudas. El monstruo camina erguido en dos patas y, al encarrar con `Shift`, se abaja y corre en cuatro patas. Usa **Q** para asustar, **Shift** para acelerar y **R** para cortar las linternas y oscurecer el sector. Puedes activar el apagón durante el aturdimiento de la linterna. Durante 5 segundos las luces del sector y las linternas parpadean juntas. Si te siguen apuntando, solo puedes avanzar entre destellos. Después quedan apagadas durante 3,5 segundos. La bengala bloquea ese poder. El apagón se recarga en 26 segundos, el impulso en 16 y el ataque en 4. En práctica, el celador puede gastar su apagón si mantienes la luz sobre él.
 
 ### Supervivencia y voz
 
-- Mantén **B** para mirar atrás sin girar el cuerpo. Pulsa **L** al pasar una puerta para cerrarla. Usa **E** al mirar un soporte de suero para volcarlo y frenar al celador durante su paso.
-- Pasa agachado sobre el vidrio para evitar hacer ruido. Pulsa **C + Espacio** frente a una camilla para deslizarte por debajo sin lesionarte. En un refugio, mantén **N** para contener la respiración. Esto consume resistencia.
-- Como celador, mantén **Z** o **U** para asomarte. **X** silencia los crujidos 6 segundos. **K** marca y golpea una puerta cerrada, simula el sonido de arrastrar muebles o produce pasos falsos según tu posición.
+- Pulsa **L** al pasar una puerta para cerrarla. Usa **E** al mirar un soporte de suero para volcarlo y frenar al celador durante su paso.
+- Pasa agachado sobre el vidrio para evitar hacer ruido. Pulsa **C + Espacio** frente a una camilla para deslizarte por debajo sin lesionarte. En un refugio tu respiración ya no se oye. Mantener **N** reduce la probabilidad de que te encuentren al revisar el escondite y consume resistencia.
+- Como celador, mantén **Z** o **U** para asomarte. **X** silencia los avisos de pasos durante 6 segundos. **K** marca y golpea una puerta cerrada, simula el sonido de arrastrar muebles o produce pasos falsos según tu posición.
 - La voz es opcional en multijugador. En **Diario**, activa el micrófono y permite su uso en el navegador. Mantén **V** o **Hablar** para transmitir. Suelta el botón para dejar de transmitir. Puedes desactivar el micrófono en el mismo menú.
 - Los participantes vivos que estén a menos de 14 metros, incluido el celador, pueden escucharte. Las paredes amortiguan el sonido. Recoge las radios de Recepción para que tu equipo también pueda oírte de lejos. Hay interferencias durante un apagón del celador o si está cerca.
 - La captura de voz requiere un navegador compatible con AudioWorklet y un contexto seguro, como localhost o HTTPS. En una IP local con HTTP puedes jugar, pero el navegador puede bloquear el micrófono. El servidor reenvía la voz en vivo sin guardarla.
@@ -87,8 +95,8 @@ Apunta a un herido y pulsa `E` para curarlo si tienes un botiquín. Si no tienes
 ### Persecución y vigilancia
 
 - Usa E o el botón de interacción mientras miras el objeto. Apunta a una cámara del techo para sabotearla como celador o repararla como superviviente. Los canales inutilizados muestran una línea roja. No necesitas tener la tableta para reparar una cámara.
-- Tras activar el generador, pulsa F o toca Furia como celador. Durante ocho segundos te mueves más rápido y derribas barricadas en menos de medio segundo. Solo se puede activar una vez y la linterna solo te frena 0,8 segundos.
-- Apunta a los muebles verdes con franja dorada junto a ciertas puertas. El botón Empujar los coloca frente a la entrada durante 14 segundos. Mantén libre el umbral. El celador puede derribar la puerta antes de que termine el bloqueo.
+- Tras activar el generador, pulsa F o toca Furia como celador. Durante ocho segundos te mueves más rápido y derribas barricadas en menos de medio segundo. Solo se puede activar una vez. La linterna te paraliza igual durante la Furia.
+- Apunta a los muebles verdes con franja dorada junto a ciertas puertas. El botón Empujar los coloca frente a la entrada durante 14 segundos. Mantén libre el umbral. Desde dentro, apunta al mueble y usa **Retirar** para desbloquear la puerta. Después puedes abrirla. También hay pasos señalizados entre Control y Mantenimiento, Mantenimiento y Pediatría, Aislamiento y Morgue, Recepción y Triaje, Radiología y Urgencias, y Farmacia y Observación. El celador puede derribar la puerta antes de que termine el bloqueo.
 - Los supervivientes pueden correr unos seis segundos seguidos. La barra de resistencia y la respiración avisan del cansancio. Después de agotarla, camina hasta recuperar el 30 %.
 - Sin vidas, puedes seguir a tus compañeros con las flechas o consultar las cámaras mientras siga la partida.
 - Los sonidos de golpes y equipos tienen dirección y se amortiguan tras las paredes.

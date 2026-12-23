@@ -1,4 +1,5 @@
-import { JAM_COOLDOWN, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, LOCKS, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
+import { GATE_HITS, GATE_HIT_MS } from "../../shared/intro";
+import { DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, LOCKS, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
 import { $, drawIcons, isTouch, shell } from "./dom";
 import { getScene } from "./runtime";
 import { items, itemOrder, ownedItems, itemAction } from "./inventory";
@@ -59,8 +60,8 @@ export function setPauseOverlay(paused: boolean): void {
   setText($("#pause-title"), practice ? "EN PAUSA" : "MENÚ DE PARTIDA");
   setText($("#pause-note"), practice ? "Práctica · " + PRACTICE_LEVELS[practice].label + " · El tiempo se ha detenido." : "La partida en línea sigue en curso.");
   setText($("#pause-tip"), state.me?.role==="monster"
-    ? "Sigue las pisadas. Usa el apagón antes de que te iluminen y corre en la oscuridad."
-    : "La luz detiene al celador 2 s. Revisa el diario (J) para encontrar los informes y activar el generador.");
+    ? "Sigue las pisadas. Si una linterna te paraliza, usa el apagón para liberarte."
+    : "Mantén la linterna apuntada al celador para detenerlo. Revisa el diario (J) para encontrar los informes y activar el generador.");
 }
 
 export function setTabletOverlay(open: boolean): void {
@@ -85,6 +86,10 @@ export function updateSignal(){
   document.querySelectorAll("#camera-list button").forEach((btn,i)=>btn.classList.toggle("broken",broken.includes(i)));
 }
 
+function floorLabel(x:number){
+  return x>=LANDING?"P2":x<=LAB.landing?"Lab −2":x<WEST_EDGE?"Sótano":"P1";
+}
+
 export function selectCamera(index: number): void {
   const count = SECURITY_CAMERAS.length;
   state.tabletCam = (index+count)%count;
@@ -93,7 +98,7 @@ export function selectCamera(index: number): void {
   updateSignal();
   const cam = SECURITY_CAMERAS[state.tabletCam];
   setText($("#tablet-cam-label"),cam.label);
-  setText($("#tablet-floor"),(cam.x >= LANDING ? "P2" : "P1")+"  /  CAM 0"+(state.tabletCam+1));
+  setText($("#tablet-floor"),floorLabel(cam.x)+"  /  CAM 0"+(state.tabletCam+1));
   document.querySelectorAll("#camera-list button").forEach((button,i)=>
     button.setAttribute("aria-pressed", String(i===state.tabletCam)));
 }
@@ -137,8 +142,8 @@ export function pointToSignal(now: number): void {
   const x=help ? sender.x ?? signal.x : signal.x;
   const z=help ? sender.z ?? signal.z : signal.z;
   const dx=x-pos.x, dz=z-pos.z;
-  const level=(v:number)=>v>=LANDING?"P2":v<WEST_EDGE?"Sótano":"P1";
-  const floor=level(x)===level(pos.x)?"":" · "+level(x);
+
+  const floor=floorLabel(x)===floorLabel(pos.x)?"":" · "+floorLabel(x);
   const name=sender===me?"Tú":sender.name;
   const label=signal.kind==="help"?"Ayuda":signal.kind==="meet"?"Reunión":PICKUP_LABELS[signal.kind];
   const meters=Math.round(Math.hypot(dx,dz));
@@ -185,7 +190,7 @@ export function applyRoleLayout(role: Role): void {
   roleStamp.classList.toggle("monster-role", role === "monster");
   drawIcons();
   $("#objective").innerHTML = role === "monster" ? `SIGUE EL RUIDO <b>NO DEJES QUE ESCAPEN</b>` : "";
-  $("#desktop-controls").innerHTML = role === "monster" ? `<span>WASD MOVER</span><span>SHIFT ENCARRE</span><span>F FURIA</span><span>R INTERFERENCIA</span><span>Q ASUSTAR</span><span>Z / U ASOMARSE</span><span>E REGISTRAR</span>` : `<span>WASD MOVER</span><span>SHIFT CORRER</span><span>C AGACHARSE</span><span>E INTERACTUAR</span><span>ESPACIO SALTAR</span><span>RUEDA CAMBIAR OBJETO</span>`;
+  $("#desktop-controls").innerHTML = role === "monster" ? `<span>WASD MOVER</span><span>SHIFT ENCARRE</span><span>F FURIA</span><span>R APAGÓN</span><span>Q ASUSTAR</span><span>Z / U ASOMARSE</span><span>E REGISTRAR</span>` : `<span>WASD MOVER</span><span>SHIFT CORRER</span><span>C AGACHARSE</span><span>E INTERACTUAR</span><span>ESPACIO SALTAR</span><span>RUEDA CAMBIAR OBJETO</span>`;
   document.querySelector<HTMLElement>(".action-controls")!.hidden = false;
   $("#parts-held").hidden = true;
   $("#progress-parts").hidden = $("#route-hint").hidden = role === "monster";
@@ -229,11 +234,14 @@ export function updateStatus(me: PlayerView, room: RoomView): void {
   else if (me.carrying) status = `LLEVANDO A ${carried?.name ?? "ALGUIEN"} · -20% VELOCIDAD · E PARA DEJAR`;
   else if (me.exhausted) status="SIN ALIENTO · RECUPERA FUERZAS";
   else if (me.injured) status = me.medkits ? "TOBILLO TORCIDO · BOTIQUÍN (H)" : room.practice ? "TOBILLO TORCIDO · BUSCA UN BOTIQUÍN" : isTouch ? "TOBILLO TORCIDO · TOCA AYUDA" : "TOBILLO TORCIDO · PIDE AYUDA (T)";
-  else if (me.role === "monster" && room.monsterStunned) status = "LA LUZ TE PARALIZA";
+  else if (me.role === "monster" && room.pushed) status="ATURDIDO POR EL EMPUJÓN";
+  else if (me.role === "monster" && room.monsterStunned) status = room.flareActive
+    ? "BENGALA · APAGÓN BLOQUEADO"
+    : room.monsterJamReadyIn ? "LA LUZ TE PARALIZA" : isTouch ? "TOCA APAGÓN PARA LIBERARTE" : "PULSA R PARA LIBERARTE";
   else if (me.role === "monster" && room.monsterDashing) status = "ENCARRE ACTIVO · CORRES EN CUATRO PATAS";
-  else if (me.role === "monster" && room.flashlightJammed) status = room.flashlightFlicker ? "INTERFERENCIA · OCHO PARPADEOS ANTES DEL APAGÓN" : "INTERFERENCIA ACTIVA · LINTERNAS APAGADAS";
+  else if (me.role === "monster" && room.flashlightJammed) status = room.flashlightFlicker ? "APAGÓN · LAS LINTERNAS PARPADEAN" : "APAGÓN ACTIVO · LINTERNAS APAGADAS";
+  else if (room.flashlightFlicker) status = "INTERFERENCIA · LA LINTERNA PARPADEA";
   else if (room.flashlightDisabled) status = "INTERFERENCIA · TU LINTERNA SE APAGÓ";
-  else if (room.flashlightJammed) status = "INTERFERENCIA · LA LINTERNA PARPADEA";
   else if (me.role === "survivor" && me.battery <= 0) status = "SIN CARGA · BUSCA UNA BATERÍA";
   else if (me.role === "survivor" && room.monsterStunned && !me.hidden) status = "CELADOR INMOVILIZADO";
   else if (me.role === "survivor" && me.battery <= 15) status = "BATERÍA BAJA";
@@ -310,7 +318,7 @@ export function updateInventory(me: PlayerView, room: RoomView, friend: boolean)
   }
   $("#slot-flashlight").classList.toggle("lit", state.flashlightOn && me.battery > 0 && !room.flashlightDisabled && !me.hidden && !me.activity);
   const action = itemAction(selected, me, state.flashlightOn, room.flashlightDisabled, friend);
-  const free = !me.activity && !me.caught && !me.respawning && !me.carriedBy && !me.hidden &&
+  const free = !me.activity && !me.caught && !me.respawning && !me.carriedBy && (!me.hidden || selected === "tablet") &&
     !state.tabletOpen && !state.paused && !state.vault;
   control("use", free && action.enabled, selected === "flare" ? room.flareReadyIn : 0, 4000, action.name);
   const title = items[selected].name + " · " + action.name;
@@ -318,7 +326,7 @@ export function updateInventory(me: PlayerView, room: RoomView, friend: boolean)
   // Un herido puede optar por entregar su botiquín en vez de usarlo.
   const showGive = selected === "medkit" && me.injured && room.players.length >= 3;
   if ($("#give-button").hidden === showGive) $("#give-button").hidden = !showGive;
-  if (showGive) control("give", free && friend && !me.carrying);
+  if (showGive) control("give", free && !me.hidden && friend && !me.carrying);
 }
 
 export function updateControls(me: PlayerView, room: RoomView, canJump: boolean): void {
@@ -334,13 +342,14 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
   const usable = !unavailable && active && !!target?.reachable && target.action==="E" && (!monster || !room.monsterStunned);
   const verb = usable && target ? target.label.split(" ")[0] : controlNames.interact;
   control("interact",usable,0,1,verb === "Esconderse" ? "Ocultar" : verb === "Registrar" ? "Revisar" : verb);
-  control("sprint",ready && !me.exhausted && !me.injured,monster?room.monsterDashReadyIn:0,9000,monster?"Impulso":"Correr");
+  control("sprint",ready && !me.exhausted && !me.injured,monster?room.monsterDashReadyIn:0,DASH_COOLDOWN,monster?"Impulso":"Correr");
   if (monster) {
     control("rage",ready && room.shift.exitIn>=0 && !room.rageUsed,room.rageIn,8000);
-    setText($("#objective"),room.rageIn ? "FURIA · "+Math.ceil(room.rageIn/1000)+" s" :
+    const gate=room.gateHits!==undefined;
+    setText($("#objective"),gate ? "ROMPE LA COMPUERTA · "+room.gateHits+"/"+GATE_HITS : room.rageIn ? "FURIA · "+Math.ceil(room.rageIn/1000)+" s" :
       room.shift.exitIn>=0 && !room.rageUsed ? "FURIA DISPONIBLE" : "IMPIDE LA HUIDA");
-    control("scare",ready && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,2600);
-    control("jam",free,room.monsterJamReadyIn,JAM_COOLDOWN);
+    control("scare",ready && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,gate?GATE_HIT_MS:SCARE_COOLDOWN,gate?"Golpear":controlNames.scare);
+    control("jam",free && !room.pushed && !room.flareActive,room.monsterJamReadyIn,JAM_COOLDOWN);
   } else {
     const team = !room.practice && room.players.length >= 3;
     const signal = $("#signal-button");
@@ -356,11 +365,11 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
   $("#energy").classList.toggle("empty",me.exhausted);
   $("#activity").hidden=!me.activity;
   if(me.activity){
-    setText($("#activity span"),({push:"Empujando mueble",breach:"Derribando puerta",camera:monster?"Rompiendo cámara":"Reparando cámara"})[me.activity.kind]);
+    setText($("#activity span"),({push:"Empujando mueble",pull:"Retirando mueble",breach:"Derribando puerta",camera:monster?"Rompiendo cámara":"Reparando cámara"})[me.activity.kind]);
   }
   const upstairs = state.pos.x >= LANDING;
   const ward = wardAt(state.pos.x,state.pos.z);
-  const level = state.pos.x<WEST_EDGE?"−1  ·  SERVICIOS":ward ? roomName(ward).toUpperCase() : upstairs ? "02  ·  CIRUGÍA" :
+  const level = state.pos.x<=LAB.landing?"−2  ·  LABORATORIO 02":state.pos.x<LAB.top?"ESCALERAS  ·  LABORATORIO":state.pos.x<WEST_EDGE?"−1  ·  SERVICIOS":ward ? roomName(ward).toUpperCase() : upstairs ? "02  ·  CIRUGÍA" :
     state.pos.x>BASE_EDGE ? "ESCALERAS" : "01  ·  URGENCIAS";
   setText($("#level-name"),level);
   if (!monster) {
@@ -386,7 +395,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
     setText($("#objective"), ready ? "EN LA SALIDA  "+atExit+"/"+survivors.length :
       "Palanca "+found.lever+"/1 · Cable "+found.cable+"/1 · Switch "+found.switch+"/3");
     const [a,b]=room.shift.notes;
-    const hint = ready ? (room.shift.exitIn>0?"Regresa a Urgencias · salida norte":"Reúnanse en la salida") :
+    const hint = state.pos.x<LAB.top ? "Sube al sótano por la compuerta" : ready ? (room.shift.exitIn>0?"Regresa a Urgencias · salida norte":"Reúnanse en la salida") :
       !me.hasTablet && ward?.id==="w-c1-l"?"Activa las cámaras del equipo":
       !a && room.cards.includes("blue")?"Registra los cajones de Archivo · 01":
       !b && room.cards.includes("amber")?"Registra el Laboratorio · 02":

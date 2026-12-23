@@ -1,4 +1,14 @@
-import { RECOVERY_MS, SHOCK_MS, EXIT_DELAY, HAZARDS, DRAWERS, TIPPABLE, generatorKey, type ShiftView } from "../../shared/map.js";
+import { BOT_BLACKOUT_DELAY, EXIT_DELAY, HAZARDS, DRAWERS, TIPPABLE, generatorKey, type ShiftView } from "../../shared/map.js";
+
+export const JAM_DURATION=8500, JAM_FLICKER_MS=5000, JAM_PULSES=5;
+export function jamPhase(remaining:number){
+  if(remaining<=0)return "normal";
+  const elapsed=JAM_DURATION-remaining;
+  if(elapsed>=JAM_FLICKER_MS)return "off";
+  // Se empieza y termina con luz antes del corte continuo.
+  const index=Math.floor(elapsed*(2*JAM_PULSES+1)/JAM_FLICKER_MS);
+  return index%2===0?"lit":"dark";
+}
 
 export class Shift {
   searched:string[]=[];
@@ -8,8 +18,8 @@ export class Shift {
   reverse=Math.random()<.5;
   private readonly files=[Math.floor(Math.random()*2),2+Math.floor(Math.random()*2)];
   exitAt=0;
-  beamUntil=0;
-  immuneUntil=0;
+  botBlackoutAt=0;
+
   quietUntil=0;
   hushReady=0;
   trickReady=0;
@@ -46,19 +56,17 @@ export class Shift {
     return true;
   }
 
-  illuminate(beam:boolean,now:number,rage:boolean) {
-    if(beam && now>=this.immuneUntil) {
-      this.beamUntil=now+(rage?800:SHOCK_MS);
-      this.immuneUntil=this.beamUntil+RECOVERY_MS;
-    }
-
-    return this.beamUntil>now;
+  illuminate(beam:boolean,now:number) {
+    // Solo el bot espera antes de usar su apagón. El bloqueo sigue al haz.
+    if (!beam) this.botBlackoutAt=0;
+    else if (!this.botBlackoutAt) this.botBlackoutAt=now+BOT_BLACKOUT_DELAY;
+    return beam;
   }
 
   blackout(x:number,z:number,now:number) {
     this.darkX=x;
     this.darkZ=z;
-    this.blackoutUntil=now+8500;
+    this.blackoutUntil=now+JAM_DURATION;
   }
 
   incident(now:number) {
@@ -69,7 +77,7 @@ export class Shift {
   }
 
   resume(elapsed:number) {
-    for(const k of ["exitAt","beamUntil","immuneUntil","quietUntil","hushReady","trickReady","blackoutUntil","nextEvent","nextTry","slowedUntil"] as const)
+    for(const k of ["exitAt","botBlackoutAt","quietUntil","hushReady","trickReady","blackoutUntil","nextEvent","nextTry","slowedUntil"] as const)
       if(this[k]) this[k]+=elapsed;
     this.tipUntil=this.tipUntil.map(t=>t?t+elapsed:0);
   }
@@ -80,7 +88,7 @@ export class Shift {
     const left=(t:number)=>Math.max(0,t-now);
     return {
       searched:this.searched,radio:this.radio,notes:hunter?["",""]:this.notes,reverse:this.reverse,
-      exitIn:this.exitAt?left(this.exitAt):-1,immune:this.beamUntil>now?0:left(this.immuneUntil),
+      exitIn:this.exitAt?left(this.exitAt):-1,
       quiet:hunter?left(this.quietUntil):0,hushCooldown:left(this.hushReady),trickCooldown:left(this.trickReady),
       blackout:left(this.blackoutUntil),darkX:this.darkX,darkZ:this.darkZ,
       tipped:this.tipped(now),scratches:this.scratches,

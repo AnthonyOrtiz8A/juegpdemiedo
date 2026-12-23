@@ -1,0 +1,28 @@
+.in-duel #app > :not(#pause-overlay) {visibility:hidden}
+#duel {
+  --mint:#8ff2d2; --amber:#ffbf72; --blood:#ff745e;
+  position:absolute;inset:0;z-index:1;color:#f8f3e6;user-select:none;touch-action:none;
+  background:linear-gradient(#040708e8,transparent 28%,transparent 56%,#030608ec),radial-gradient(ellipse,transparent 44%,#01040691);
+  font:clamp(11px,1.8vh,16px) var(--mono);text-align:center;
+}
+#duel header,.duel-beats {display:flex;align-items:center;justify-content:center}
+#duel header {margin: max(3vh,env(safe-area-inset-top)) auto 1.5vh;width:min(94%,760px);justify-content:space-between}
+#duel header span {display:flex;align-items:center;gap:1.2vw;color:var(--mint)}
+#duel header span:last-child {color:var(--blood)}
+#duel header b {font-size:1.5em;font-weight:400;min-width:3ch}
+#duel strong {font:700 clamp(15px,4.2vh,38px) var(--display);letter-spacing:.055em;line-height:1.1}
+.duel-beats {gap:5px}
+.duel-beats i {width:clamp(20px,4vw,44px);height:4px;background:#ffffff36;transform:skew(-25deg)}
+.duel-beats .current {background:var(--amber)}
+.duel-beats .good {background:var(--mint)}
+.duel-beats .miss {background:var(--blood)}
+.duel-track {position:absolute;width:min(86%,440px);left:50%;transform:translateX(-50%);bottom:max(4vh,env(safe-area-inset-bottom))}
+.duel-track output {font:700 clamp(19px,3.5vh,31px) var(--display);text-shadow:0 1px 7px black}
+.duel-track div {height:10px;position:relative;margin:10px auto;background:linear-gradient(90deg,#606764 17%,#2b8c76 17% 41%,var(--mint) 41% 59%,#2b8c76 59% 83%,#606764 83%);box-shadow:0 1px 6px #000}
+.duel-track i {position:absolute;top:-6px;height:22px;width:4px;background:#fff;box-shadow:0 0 3px 1px black;transform:translateX(-50%)}
+.duel-track small {letter-spacing:.08em;text-shadow:0 1px 3px black}
+#duel.decided .duel-track {visibility:hidden}
+@media(max-width:500px){
+  #duel strong {font-size:5vw;max-width:46vw}
+  #duel header span {font-size:10px}
+}

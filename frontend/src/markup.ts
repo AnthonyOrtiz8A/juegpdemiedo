@@ -98,7 +98,7 @@ export const APP_MARKUP = `
       <button class="control-button" id="give-button" type="button" aria-label="Dar un botiquín" title="Dar un botiquín (G)" hidden><i data-lucide="hand-heart"></i></button>
       <button class="control-button" id="crouch-button" type="button" aria-label="Agacharse" title="Agacharse (C)"><i data-lucide="arrow-down"></i></button>
       <button class="control-button interact-control" id="interact-button" type="button" aria-label="Interactuar" title="Interactuar (E)"><i data-lucide="hand"></i></button>
-      <button class="control-button power-button" id="jam-button" type="button" aria-label="Interferir linternas" title="Interferencia (R)" hidden><i data-lucide="zap"></i></button>
+      <button class="control-button power-button" id="jam-button" type="button" aria-label="Apagón" title="Apagón (R)" hidden><i data-lucide="zap"></i></button>
       <button class="control-button power-button" id="scare-button" type="button" aria-label="Asustar a un superviviente" title="Asustar (Q)" hidden><i data-lucide="skull"></i></button>
     </div>
     <div class="mobile-controls" id="mobile-controls" hidden>

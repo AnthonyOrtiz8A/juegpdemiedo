@@ -18,7 +18,7 @@ export interface TurnReport {
   scares: number;
 }
 export type HideKind = "bed" | "closet";
-export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "wall";
+export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "fixture" | "wall";
 export type PickupKind = "battery" | "medkit" | "flare" | Part | "tablet" | "blue" | "amber";
 
 export type Part = "lever" | "switch" | "cable";
@@ -73,8 +73,11 @@ export const PLAYER_RADIUS = 0.35;
 export const MAX_LIVES = 3;
 
 // Planta abandonada: pasillos conectados con salas, no un gran cuadro abierto.
+// Coordenadas del nivel −2. La compuerta está al pie del tramo de 8 m.
+export const LAB = { top: -32.5, landing: -40.5, chamber: -48.5, z: -20 } as const;
+
 export const BOUNDS: Readonly<{ minX: number; maxX: number; minZ: number; maxZ: number }> = {
-  minX: -32.5,
+  minX: LAB.chamber - 4,
   maxX: 36.5,
   minZ: -46.5,
   maxZ: 10.5,
@@ -100,7 +103,7 @@ export const LIGHT_ZONES: Point[] = [
 
 export const EXIT_POINT: Point = { x: 0, z: -44.8 };
 export const EXIT_RADIUS = 2.4;
-export const MONSTER_SPAWN: Point = { x: 0, z: -22 };
+export const MONSTER_SPAWN: Point = { x: LAB.chamber-1, z: LAB.z };
 // Oeste 1 es la sala de control. Los puntos de reaparición siguen repartidos por Urgencias.
 export const SPAWN_POINTS: Point[] = [
   { x: -5.2, z: 3.05 }, { x: -3.7, z: 3.05 }, { x: -6.7, z: 3.05 },
@@ -128,24 +131,25 @@ export interface CameraPoint extends Point {
 export const SECURITY_CAMERAS: CameraPoint[] = [
   { x:-3.1, z:9.55, yaw:.45, pitch:-.36, label:"Control" },
   { x:.55, z:9.65, yaw:.025, pitch:-.17, label:"Pasillo" },
-  { x:13.6, z:-11, yaw:Math.PI/2, pitch:-.23, label:"Escalera 1" },
-  { x:.8, z:-26.2, yaw:3.10, pitch:-.22, label:"Urgencias" },
+  { x:13.5, z:-13.35, yaw:1.22, pitch:-.36, label:"Radiología" },
+  { x:-13.45, z:-45.5, yaw:-2.06, pitch:-.34, label:"Morgue" },
   { x:-1.46, z:-37.3, yaw:-.52, pitch:-.36, label:"Salida" },
   { x:23.2, z:-7.75, yaw:-.13, pitch:-.23, label:"Cirugía" },
-  { x:35.7, z:-17.8, yaw:1.02, pitch:-.37, label:"Quirófano" },
-  { x:23.2, z:-30.2, height:2.63, yaw:Math.PI/2, pitch:-.68, label:"Escalera 2" },
+  { x:-23.45, z:-17.5, yaw:.22, pitch:-.34, label:"Generador" },
+  { x:LAB.landing-1, z:LAB.z, yaw:Math.PI/2, pitch:-.22, label:"Lab 02" },
 ];
 
 export const SPEED = {
   walk: 3.25,
   run: 5.1,
   injured: 2,
-  monsterDarkWalk: 4.1,
+  monsterDarkWalk: 3.65,
   monsterDarkRun: 4.6,
-  monsterLightWalk: 2.8,
+  monsterLightWalk: 2.55,
   monsterLightRun: 3.4,
-  monsterPowerRun: 6,
-  monsterPowerLightRun: 5.6,
+  monsterPowerRun: 5.55,
+  monsterPowerLightRun: 5.15,
+  monsterRage: 5.8,
   vault: 6.2,
 } as const;
 
@@ -181,12 +185,14 @@ export function nearStand(x:number,z:number,indices:number[],layout:Obstacle[]) 
     return Math.hypot(x-d.x,z-d.z)<1.55 && hasLineOfSight(x,z,d.x,d.z,undefined,layout);
   });
 }
-export const SHOCK_MS=2000, RECOVERY_MS=3000, JAM_COOLDOWN=15000;
+export const BOT_BLACKOUT_DELAY=2000;
+export const JAM_COOLDOWN=26000, DASH_COOLDOWN=16000, SCARE_COOLDOWN=4000;
+export const SCARE_RANGE=1.85;
 export const HAZARDS = ["phone","tv","knock","alarm","slam","lift","whisper","blackout"] as const;
 export type Incident=typeof HAZARDS[number];
 export interface ShiftView {
   notes:string[]; reverse:boolean; searched:string[]; radio:boolean; exitIn:number;
-  immune:number; quiet:number; hushCooldown:number; trickCooldown:number;
+  quiet:number; hushCooldown:number; trickCooldown:number;
   blackout:number; darkX:number; darkZ:number; tipped:number[]; scratches:string[];
   winded:boolean; holding:boolean; covered:boolean; chase:boolean; slowed:boolean;
 }
@@ -195,12 +201,31 @@ export function generatorKey(notes:string[],reverse:boolean) {
 }
 
 export function floorY(x: number): number {
+  if(x<LAB.top) return -RISE * (1 + Math.min(1,(LAB.top-x)/(LAB.top-LAB.landing)));
   if(x<WEST_EDGE) return -RISE*Math.min(1,(WEST_EDGE-x)/(WEST_EDGE-LOWER));
   return RISE * Math.max(0, Math.min(1, (x - BASE_EDGE) / (LANDING - BASE_EDGE)));
 }
 
 // Wall segments and sliding panels share the very same opening dimensions.
 export const DOORS: Obstacle[] = [];
+// Pasos abiertos. El primer sector está en el lado de mayor Z.
+export const PASSAGES = [
+  {x:-9.5,z:-.2,from:"w-c1-l",to:"w-c2-l"},
+  {x:-11,z:-8.8,from:"w-c2-l",to:"w-c3-l"},
+  {x:-10.5,z:-38.4,from:"w-c5-l",to:"w-c6-l"},
+  {x:10,z:.8,from:"w-c1-r",to:"w-c2-r"},
+  {x:5.5,z:-18.6,from:"w-c3-r",to:"w-c4-r"},
+  {x:11.5,z:-37.6,from:"w-c5-r",to:"w-c6-r"}
+];
+export const PASSAGE_WIDTH=1.8;
+function partition(id:string,x:number,z:number){
+  const link=PASSAGES.find(p=>p.z===z && Math.sign(p.x)===Math.sign(x));
+  if(!link) return [wall(id,x,z,12.3,W)];
+  const left=x-6.15,right=x+6.15;
+  const a=link.x-PASSAGE_WIDTH/2,b=link.x+PASSAGE_WIDTH/2;
+  return [wall(id,(left+a)/2,z,a-left,W),wall(id+"-b",(b+right)/2,z,right-b,W)];
+}
+
 const wards: {door: Obstacle; from: number; to: number}[] = [];
 export function wardAt(x: number, z: number) {
   if(x<WEST_EDGE) return undefined;
@@ -225,7 +250,19 @@ export const OBSTACLES: Obstacle[] = [
   wall("basement-south",-18.5,3.5,8,14),
   wall("basement-mid",-18.5,-24,8,35),
   wall("basement-north",-18.5,-45.5,8,2),
-  wall("basement-wall",-32.55,-18,.42,57),
+  // El muro oeste se abre solo entre los dos pasamanos. Los macizos laterales
+  // cierran también el espacio fuera del laboratorio al ampliar los límites.
+  wall("lab-bank-north",-43,-36,21,22.4),
+  wall("lab-bank-south",-43,-2,21,26.4),
+  wall("lab-stair-north",-36.5,LAB.z-3.15,8,3.3),
+  wall("lab-stair-south",-36.5,LAB.z+3.15,8,3.3),
+  wall("lab-back",BOUNDS.minX-.15,LAB.z,.32,10),
+  ...[-1,1].flatMap((side):Obstacle[]=>[
+    {id:"lab-desk"+side,kind:"fixture",x:LAB.chamber,z:LAB.z+side*2.77,w:1,d:1.68,vault:false,hide:null},
+    {id:"lab-gas"+side,kind:"fixture",x:LAB.chamber-1,z:LAB.z+side*4.16,w:.44,d:.94,vault:false,hide:null},
+    {id:"lab-post"+side,kind:"fixture",x:LAB.chamber-.05,z:LAB.z+side*1.71,w:.22,d:.19,vault:false,hide:null},
+    {id:"lab-pipes"+side,kind:"fixture",x:LAB.chamber-3.73,z:LAB.z+side*2.5,w:.56,d:1.96,vault:false,hide:null}
+  ]),
   wall("service-divider-a",-28,-12,5,.48),
   wall("service-divider-b",-26,-35,4,.48),
   wall("generator-core",-28.5,-24,2.7,6),
@@ -270,8 +307,8 @@ export const OBSTACLES: Obstacle[] = [
   ...doorway("w-c4-r", 2.2, -28.7, -18.6, -24),
   ...doorway("w-c5-r", 2.2, -37.6, -31.7, -35),
   ...doorway("w-c6-r", 2.2, -46.5, -37.6, -43.12),
-  ...[-.2,-8.8,-17.8,-29.6,-38.4].map((z,i) => wall("west-"+i,-8.35,z,12.3,W)),
-  ...[.8,-9.5,-12.5,-18.6,-28.7,-31.7,-37.6].map((z,i) => wall("east-"+i,8.35,z,12.3,W)),
+  ...[-.2,-8.8,-17.8,-29.6,-38.4].flatMap((z,i) => partition("west-"+i,-8.35,z)),
+  ...[.8,-9.5,-12.5,-18.6,-28.7,-31.7,-37.6].flatMap((z,i) => partition("east-"+i,8.35,z)),
 
   {"id":"hall-0","kind":"bench","x":-1.59,"z":4.2,"w":0.7,"d":2.4,"vault":false,"hide":null},
   {"id":"hall-1","kind":"bench","x":1.59,"z":5,"w":0.7,"d":2.3,"vault":false,"hide":null},
@@ -343,15 +380,17 @@ export function cartAt(d: Obstacle, blocked: boolean): Obstacle {
   return {id:"trolley-"+d.id, kind:"cart", x:d.x+Math.sign(d.x)*.68,
     z:d.z+(blocked?0:1.85), w:.68,d:1.26,vault:false,hide:null};
 }
-export type TaskKind = "push"|"breach"|"camera";
+export type TaskKind = "push"|"pull"|"breach"|"camera";
 export interface Activity {kind:TaskKind; target:string; progress:number; duration:number}
 export const RAGE_MS=8000;
 export const BLOCK_MS=14000;
+export const LAB_GATE=wall("lab-seal",LAB.landing,LAB.z,.28,3);
 export function collisionLayout(closed: readonly string[], blocked: readonly string[]=[]): Obstacle[] {
-  return OBSTACLES.concat(DOORS.filter(d => closed.includes(d.id)),CARTS.map(d=>cartAt(d,blocked.includes(d.id))));
+  return OBSTACLES.concat(closed.includes(LAB_GATE.id)?[LAB_GATE]:[],DOORS.filter(d => closed.includes(d.id)),CARTS.map(d=>cartAt(d,blocked.includes(d.id))));
 }
 
 export const PICKUP_SPAWNS: PickupSpawn[] = [
+  { id:"lab-cell",kind:"battery",x:LAB.chamber-1.7,z:LAB.z },
   { id:"lower-cell",kind:"battery",x:-26,z:-19 },
   { id:"lower-kit",kind:"medkit",x:-30,z:-32 },
   { id: "cell-e", kind: "battery", x: -7, z: -5.6 },

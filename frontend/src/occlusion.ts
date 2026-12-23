@@ -21,7 +21,10 @@ function wallPlanes(closed: ReadonlySet<string>) {
   }
   for (const o of OBSTACLES) {
     if (o.kind!=="wall") continue;
-    if(o.id.startsWith("basement-") && o.id!=="basement-wall"){
+    if(o.id.startsWith("lab-bank-") || o.id.startsWith("lab-stair-")){
+      insert(o,"x",-2*RISE,4-RISE);
+      insert(o,"z",-2*RISE,4-RISE);
+    }else if(o.id.startsWith("basement-")){
       insert(o,"x",-RISE,4);insert(o,"z",-RISE,4);
     }else if (o.id.startsWith("shaft-")) {
       insert(o,"x",0,RISE+4);

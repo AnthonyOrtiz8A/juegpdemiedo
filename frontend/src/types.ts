@@ -46,11 +46,16 @@ export interface PickupView {
 }
 
 export interface RoomView {
+  grapple?:string;
+  duel?:import("../../shared/duel").DuelView;
   shift:import("../../shared/map").ShiftView;
   code: string;
   phase: GamePhase;
   hostId: string;
   practice?: Difficulty;
+  introMs?: number;
+  gateHits?:number;
+  radioMs?: number;
   paused: boolean;
   panel: Parts;
   players: PlayerView[];
@@ -63,6 +68,8 @@ export interface RoomView {
   rageUsed: boolean;
   flareReadyIn: number;
   monsterStunned: boolean;
+  flareActive: boolean;
+  pushed?:boolean;
   flashlightJammed: boolean;
   flashlightDisabled: boolean;
   flashlightFlicker: boolean;

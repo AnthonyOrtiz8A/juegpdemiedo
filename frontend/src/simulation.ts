@@ -5,6 +5,7 @@ import { createMeter } from "./meter";
 import { options } from "./preferences";
 import { PICKUP_LABELS, floorY, hasLineOfSight, powered, wrapAngle, type PickupKind } from "../../shared/map";
 import { $, app, canvas, shell, drawIcons } from "./dom";
+import { expandSnapshot } from "../../shared/snapshot";
 import { socket, connectPlayer } from "./network";
 import { HospitalScene } from "./scene";
 import { SimulationBots, type Actor } from "./simulationBots";
@@ -89,7 +90,8 @@ window.addEventListener("pagehide",stop);
 
 // Las pistas proceden de la conexión de un superviviente, incluso si el
 // anfitrión de la simulación resulta ser el celador.
-for(const client of clients)client.on("room:update",(next:RoomView)=>{
+for(const client of clients)client.on("room:update",(packet:RoomView)=>{
+  const next=expandSnapshot(packet);
   if(next.players.find(p=>p.role==="survivor")?.id!==client.id)return;
   if(ended || next.phase==="lobby") return;
   room=next;
@@ -108,7 +110,7 @@ socket.on("monster:jammed",()=>{scene.react("jam",false);playEffect("jam");});
 socket.on("player:scared",()=>scene.react("strike",false));
 socket.on("player:healed",e=>scene.reach(e.helperId,false,"heal"));
 socket.on("hiding:open",e=>scene.openRefuge(e.id));
-socket.on("monster:dashed",()=>playEffect("dash"));
+socket.on("monster:dashed",({x,z})=>ambient({x,z,kind:"dash"}));
 socket.on("player:scared",e=>playEffect(room?.players[focus]?.id===e.playerId ? "scare" : "distantScare"));
 socket.on("pickup:found",({playerId,kind}:{playerId:string;kind:PickupKind})=>{
   scene.reach(playerId,false);
@@ -188,7 +190,7 @@ function follow(current:RoomView,dt:number) {
   if(!cut && Math.hypot(camX-p.x,camZ-p.z)>.065 && !p.hidden && !p.carriedBy && !p.jump) {
     soundStep(performance.now(),p.sprint,p.crouching,p.role==="monster",p.injured);
   }
-  if(first) breathe(performance.now(),p.stamina);
+  if(first) breathe(performance.now(),p.stamina,p.hidden);
   const follow=cut?1:1-Math.exp(-14*dt);
   camX+=(p.x-camX)*follow;
   camZ+=(p.z-camZ)*follow;

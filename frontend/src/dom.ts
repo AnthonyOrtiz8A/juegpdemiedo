@@ -1,4 +1,4 @@
-import { Mic,BookOpen,Eye,DoorClosed,MapPin, ArrowDown, ArrowUp, ArrowUpRight, Battery, Check, Copy, Cross, Flashlight, Footprints, Flame, Hand, HandHeart, Heart, Maximize, Pause, Play, Skull, Tablet, Users, ChevronLeft, ChevronRight, X, ZoomIn, Zap, Shirt, Settings, Wind, ChevronsRight, ChevronsLeft, createIcons } from "lucide";
+import { Mic,BookOpen,DoorClosed,MapPin, ArrowDown, ArrowUp, ArrowUpRight, Battery, Check, Copy, Cross, Flashlight, Footprints, Flame, Hand, HandHeart, Heart, Maximize, Pause, Play, Skull, Tablet, Users, ChevronLeft, ChevronRight, X, ZoomIn, Zap, Shirt, Settings, Wind, ChevronsRight, ChevronsLeft, createIcons } from "lucide";
 
 // #game-shell, #game-canvas y #app viven en index.html, así que se pueden
 // resolver en el momento de cargar el módulo.
@@ -18,7 +18,7 @@ export function $<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
-const iconSet = { Mic,BookOpen,Eye,DoorClosed,MapPin, ArrowDown, ArrowUp, ArrowUpRight, Battery, Check, Copy, Cross, Flashlight, Footprints, Flame, Hand, HandHeart, Heart, Maximize, Pause, Play, Skull, Tablet, Users, ChevronLeft, ChevronRight, X, ZoomIn, Zap, Shirt, Settings, Wind, ChevronsRight, ChevronsLeft };
+const iconSet = { Mic,BookOpen,DoorClosed,MapPin, ArrowDown, ArrowUp, ArrowUpRight, Battery, Check, Copy, Cross, Flashlight, Footprints, Flame, Hand, HandHeart, Heart, Maximize, Pause, Play, Skull, Tablet, Users, ChevronLeft, ChevronRight, X, ZoomIn, Zap, Shirt, Settings, Wind, ChevronsRight, ChevronsLeft };
 
 export function drawIcons(): void {
   createIcons({ icons: iconSet, attrs: { "stroke-width": 1.7 } });

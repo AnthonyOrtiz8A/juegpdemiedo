@@ -1,4 +1,5 @@
-import { PRACTICE_LEVELS, collisionLayout, OBSTACLES, BOUNDS, LIGHT_ZONES, hasLineOfSight, inLight, resolveMove, yawTo, SPEED } from "../../shared/map.js";
+import { zone, BIO, BIO_Z } from "../../shared/expansion.js";
+import { DOORS, doorKey, PRACTICE_LEVELS, collisionLayout, OBSTACLES, BOUNDS, LIGHT_ZONES, hasLineOfSight, inLight, resolveMove, yawTo, SPEED } from "../../shared/map.js";
 import type { Difficulty, Point } from "../../shared/map.js";
 
 // Build one navigation grid lazily for all practice rooms. Refresh only the path during play.
@@ -51,6 +52,41 @@ function route(from: Point, to: Point): Point[] {
   return path;
 }
 
+// Las plantas comparten una cuadrícula. Al cambiar las colisiones se descarta la caché.
+const walkable=new WeakMap<typeof OBSTACLES,{keys:string,grid:Map<number,boolean>}>();
+function localRoute(from:Point,to:Point,layout:typeof OBSTACLES,cards:string[]){
+  const keys=cards.join();
+  let cache=walkable.get(layout);
+  if(cache?.keys!==keys){cache={keys,grid:new Map()};walkable.set(layout,cache)}
+  const solid=layout.filter(o=>{
+    if(!DOORS.includes(o))return true;
+    const key=doorKey(o.id,true);
+    return key && !cards.includes(key);
+  });
+  const scale=2;
+  const start={x:Math.round(from.x*scale)/scale,z:Math.round(from.z*scale)/scale,prev:-1};
+  const queue=[start],seen=new Set<number>();
+  for(let i=0;i<queue.length;i++){
+    const node=queue[i];
+    if(distance(node,to)<.64){
+      const path:Point[]=[];
+      for(let j=i;j>0;j=queue[j].prev)path.push(queue[j]);
+      return path;
+    }
+    for(const [dx,dz] of [[.5,0],[-.5,0],[0,.5],[0,-.5]]){
+      const x=node.x+dx,z=node.z+dz,key=x*512+z;
+      if(seen.has(key))continue;
+      seen.add(key);
+      if(!cache.grid.has(key)){
+        const next=resolveMove(x,z,false,solid);
+        cache.grid.set(key,next.x===x && next.z===z);
+      }
+      if(cache.grid.get(key))queue.push({x,z,prev:i});
+    }
+  }
+  return [];
+}
+
 export class PracticeHunter {
   private path: Point[] = [];
   private nextPlan = 0;
@@ -61,13 +97,30 @@ export class PracticeHunter {
   private nextSoundPlan = 0;
   constructor(readonly difficulty: Difficulty = "normal") {}
 
+  // Prioriza a quien puede ver y atacar. Sin contacto visual, advance sigue los ruidos y la patrulla.
+  chooseTarget<P extends Point & {hidden:boolean;safeUntil:number}>(hunter:Point,players:P[],now:number,layout=OBSTACLES):P|undefined {
+    if(players.length<2)return players[0];
+    let best:P|undefined, rank=Infinity, nearest=Infinity;
+    const sight=PRACTICE_LEVELS[this.difficulty].sight;
+    for(const p of players){
+      const d=distance(hunter,p);
+      const visible=!p.hidden && d<sight && hasLineOfSight(hunter.x,hunter.z,p.x,p.z,undefined,layout);
+      const priority=visible?(now>=p.safeUntil?0:1):p.hidden?3:2;
+      if(priority<rank || (priority===rank && d<nearest)){
+        best=p;rank=priority;nearest=d;
+      }
+    }
+    return best;
+  }
+
   hear(source: Point): void {
     this.goal = { x: source.x, z: source.z };
     this.investigating = true;
   }
 
-  advance(hunter: Point & { yaw: number }, player: Point & { hidden: boolean }, now: number, dt: number, layout = OBSTACLES): boolean {
+  advance(hunter: Point & { yaw: number }, player: Point & { hidden: boolean }, now: number, dt: number, layout = OBSTACLES, cards?:string[]): boolean {
     const level = PRACTICE_LEVELS[this.difficulty];
+    const here=zone(hunter.x),there=zone(player.x);
     const d = distance(hunter, player);
     const visible = !player.hidden && d < level.sight &&
       hasLineOfSight(hunter.x, hunter.z, player.x, player.z, undefined, layout);
@@ -77,13 +130,17 @@ export class PracticeHunter {
     }
     // Usa el último ruido incluso si acababa de terminar una ruta de patrulla.
     if (now >= this.nextPlan || (this.investigating && now >= this.nextSoundPlan)) {
-      if (visible) this.goal = { x: player.x, z: player.z };
-      else if (!this.investigating && (distance(hunter, this.goal) < 1 || (!this.path.length && this.nextPlan > 0))) {
+      if(cards && here!==there && !this.investigating)this.goal=player.hidden?{x:there,z:there===BIO?BIO_Z:-7}:{x:player.x,z:player.z};
+      else if(here && !visible && !this.investigating && (zone(this.goal.x)!==here || !this.path.length)){
+        this.goal={x:here,z:(here===BIO?BIO_Z:0)+[-14,3,-7][this.patrol++%3]};
+      }
+      else if (visible) this.goal = { x: player.x, z: player.z };
+      else if (!here && !this.investigating && (distance(hunter, this.goal) < 1 || (!this.path.length && this.nextPlan > 0))) {
         this.patrol = (this.patrol + 1) % LIGHT_ZONES.length;
         this.goal = LIGHT_ZONES[this.patrol];
       }
       this.investigating = false;
-      this.path = route(hunter, this.goal);
+      this.path = cards ? localRoute(hunter,this.goal,layout,cards) : route(hunter, this.goal);
       this.nextPlan = now + (visible ? level.reaction : 720);
       this.nextSoundPlan = now + level.reaction;
     }

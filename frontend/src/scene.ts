@@ -1,3 +1,6 @@
+import { accents, pickupModel } from "./pickupModels";
+import { ExtendedWing } from "./extendedWing";
+import { zone, BIO_Z, BIO, ROOF, PSY } from "../../shared/expansion";
 import { duelView } from "./duelScene";
 import { DECIDE_MS } from "../../shared/duel";
 import {WardEffects} from "./wardEffects";
@@ -10,7 +13,7 @@ import { serviceWing, WingMotion } from "./wing";
 import { addLaboratory } from "./labEscape";
 import { batchHospital, makeDrape, monitor } from "./hospital";
 import * as THREE from "three";
-import { collisionLayout, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
+import { collisionLayout, powered, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 import type { PickupKind, PickupView, PlayerView, RoomView, Role } from "./types";
 
@@ -493,64 +496,11 @@ function linenTexture(size: number): THREE.CanvasTexture {
 const footLevel = -.026; // Floor plane is at -0.03.
 const remoteBeam = beamMaterial(0.055, 5);
 
-const PICKUP_GEO = {
-  cell: new THREE.CylinderGeometry(0.13, 0.13, 0.48, 6),
-  cap: new THREE.CylinderGeometry(0.08, 0.08, 0.05, 6),
-  kit: new THREE.BoxGeometry(0.5, 0.34, 0.4),
-  crossLong: new THREE.BoxGeometry(0.07, 0.24, 0.035),
-  crossWide: new THREE.BoxGeometry(0.24, 0.07, 0.035),
-  flare: new THREE.CylinderGeometry(0.09, 0.1, 0.52, 6),
-  coil: new THREE.TorusGeometry(.218,.043,6,22),
-  breaker: new THREE.BoxGeometry(.3,.43,.18),
-  toggle: new THREE.BoxGeometry(.18,.15,.12),
-  bar: new THREE.CylinderGeometry(.039,.039,.69,8),
-  hook: new THREE.TorusGeometry(.077,.038,6,10,Math.PI*.83),
-  tablet: new THREE.BoxGeometry(0.52, 0.34, 0.05),
-  tabletScreen: new THREE.BoxGeometry(0.42, 0.24, 0.02),
-  glow: new THREE.SphereGeometry(0.17, 6, 5),
-};
-
-function tabletTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width=256;
-  canvas.height=144;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#0a201e";
-  ctx.fillRect(0,0,256,144);
-  ctx.fillStyle = "#bde4cd";
-  ctx.font = "bold 44px monospace";
-  ctx.fillText("CCTV",18,57);
-  ctx.fillStyle = "#83dba4";
-  ctx.beginPath();
-  ctx.arc(222,40,11,0,Math.PI*2);
-  ctx.fill();
-  for (let i=0;i<8;i++) ctx.fillRect(17+i*28,79,22,39);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace=THREE.SRGBColorSpace;
-  return map;
-}
-
 const PICKUP_MATS = {
-  dark: new THREE.MeshLambertMaterial({ color: 0x21261f }),
-  ember: new THREE.MeshLambertMaterial({ color: 0xd0804a, emissive: 0x843818, emissiveIntensity: 1.1 }),
   red: new THREE.MeshLambertMaterial({color:0xe54122,emissive:0x941810}),
   yellow: new THREE.MeshLambertMaterial({color:0xffb534,emissive:0x974607}),
-  pale: new THREE.MeshLambertMaterial({ color: 0xa6ada4 }),
-  green: new THREE.MeshLambertMaterial({ color: 0x9fbe96, emissive: 0x416c3d, emissiveIntensity: 1 }),
-  screen: new THREE.MeshBasicMaterial({ color: 0x7ea58a }),
-  blue:new THREE.MeshBasicMaterial({color:0x489ce4}),
-  amber:new THREE.MeshBasicMaterial({color:0xfba53a}),
+  screen: new THREE.MeshBasicMaterial({color:0x7ea58a}),
   case: new THREE.MeshBasicMaterial({color:0x1b2626}),
-  display: new THREE.MeshBasicMaterial({map:tabletTexture()}),
-};
-
-const PICKUP_GLOW: Record<Exclude<PickupKind,"tablet"|"blue"|"amber">, THREE.MeshBasicMaterial> = {
-  battery: new THREE.MeshBasicMaterial({ color: 0x9fbe96, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }),
-  medkit: new THREE.MeshBasicMaterial({ color: 0xc27a58, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }),
-  flare: new THREE.MeshBasicMaterial({ color: 0xd4844e, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false }),
-  switch: new THREE.MeshBasicMaterial({ color:0xfddd78, transparent:true, opacity:.26, depthWrite:false }),
-  lever: new THREE.MeshBasicMaterial({ color:0xff613c, transparent:true, opacity:.16, depthWrite:false }),
-  cable: new THREE.MeshBasicMaterial({ color:0xe9a569, transparent:true, opacity:.2, depthWrite:false }),
 };
 
 const FLARE_GLOW_GEO = new THREE.SphereGeometry(.067,8,6);
@@ -565,16 +515,20 @@ function itemMaterial(kind: PickupKind) {
   canvas.width=384;
   canvas.height=80;
   const ctx = canvas.getContext("2d")!;
-  const color = kind==="lever" || kind==="cable" || kind==="switch" ? "#ffca69" : "#bfe6d8";
-  ctx.fillStyle="#07100ee6";
-  ctx.fillRect(0,0,384,72);
-  ctx.fillStyle=color;
-  ctx.fillRect(0,69,384,3);
+  const color = "#"+accents[kind].toString(16).padStart(6,"0");
+  ctx.fillStyle="#061014ec";
   ctx.beginPath();
-  ctx.moveTo(180,72); ctx.lineTo(192,80); ctx.lineTo(204,72); ctx.fill();
-  ctx.font="bold 41px Arial";
+  ctx.moveTo(10,0);ctx.lineTo(384,0);ctx.lineTo(384,56);ctx.lineTo(374,66);
+  ctx.lineTo(0,66);ctx.lineTo(0,10);ctx.fill();
+  ctx.fillStyle=color;
+  ctx.fillRect(10,0,364,4);
+  ctx.fillRect(11,15,6,37);
+  ctx.beginPath();
+  ctx.moveTo(177,65); ctx.lineTo(192,79); ctx.lineTo(207,65); ctx.fill();
+  ctx.font="bold 36px Arial";
+  ctx.fillStyle="#f1faf7";
   ctx.textAlign="center";
-  ctx.fillText(PICKUP_LABELS[kind].toUpperCase(),192,51,346);
+  ctx.fillText(PICKUP_LABELS[kind].toUpperCase(),198,47,336);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
   const material = new THREE.SpriteMaterial({map,depthWrite:false});
@@ -584,6 +538,8 @@ function itemMaterial(kind: PickupKind) {
 
 export class HospitalScene {
   readonly scene = new THREE.Scene();
+  private readonly originalWalls=new THREE.Group();
+  private readonly extended=new ExtendedWing(this.scene);
   readonly camera = new THREE.PerspectiveCamera(76, 1, 0.1, 90);
   readonly renderer: THREE.WebGLRenderer;
   readonly torch: THREE.SpotLight;
@@ -636,7 +592,7 @@ export class HospitalScene {
     }
     const key=[h.id,h.x,h.z,m.x,m.z,...room.closed,"|",...room.blocked].join(",");
     if(this.grapple?.key!==key){
-      const view=duelView({x:h.x,z:h.z},{x:m.x,z:m.z},m.yaw,collisionLayout(room.closed,room.blocked));
+      const view=duelView({x:h.x,z:h.z},{x:m.x,z:m.z},m.yaw,collisionLayout(room.closed,room.blocked,!!room.extra));
       this.grapple={id:h.id,key,view,push:0,strike:0};
     }
   }
@@ -664,8 +620,15 @@ export class HospitalScene {
     this.render();
   }
   shatterGlass(){this.laboratory.shatter();}
+  syncArchitecture(extra:RoomView["extra"],closed:string[],reports:number){
+    this.extended.sync(extra,closed,reports);
+    this.originalWalls.visible=!extra;
+    this.occlusion.setExtended(!!extra);
+    this.setFloorSigns(!!extra);
+  }
   syncEquipment(room:RoomView,me:PlayerView){
     if(room.gateHits!==undefined)this.laboratory.strike(room.gateHits);
+    this.syncArchitecture(room.extra,room.closed,room.shift.notes.length);
     this.syncGrapple(room);
     this.wing.view=room.shift;
     this.setExitOpen(room.shift.exitIn===0);
@@ -969,7 +932,7 @@ export class HospitalScene {
     for (const o of OBSTACLES) {
       if (o.kind !== "wall") continue;
       const shaft = o.id.startsWith("shaft-");
-      if(o.id==="lab-back") continue; // La cámara de contención ya incluye su pared.
+      if(o.id==="lab-back" || o.id==="upper-east")continue;
       const lower=o.id.startsWith("basement-");
       const labWall=o.id.startsWith("lab-bank-") || o.id.startsWith("lab-stair-");
       const height = labWall ? 4.25+RISE : shaft || lower ? 4.1+RISE : 4.1;
@@ -1066,7 +1029,9 @@ export class HospitalScene {
         if (object instanceof THREE.Mesh) this.occlusion.track(object);
       });
     }
-    this.scene.add(this.laboratory.seal,this.laboratory.shards,...this.cameraLights);
+    this.box(this.originalWalls,[.4,4.1,28],[36.55,RISE+2,-21],wall);
+    this.originalWalls.add(this.laboratory.back);
+    this.scene.add(this.originalWalls,this.laboratory.seal,this.laboratory.shards,...this.cameraLights);
     for (const { door, frame } of doors) frame.add(door);
     this.buildPanels();
     this.wing=new WingMotion(this.scene,this.box.bind(this),silver,char);
@@ -1109,6 +1074,7 @@ export class HospitalScene {
   }
 
   setPanel(panel: Parts): void {
+    this.extended.powered=powered(panel);
     const signature = panel.lever*10+panel.cable*5+panel.switch;
     if (signature===this.lastPanel) return;
     this.lastPanel = signature;
@@ -1165,6 +1131,13 @@ export class HospitalScene {
     }
   }
 
+  private floorSigns:((on:boolean)=>void)[]=[];
+  private signsExtended=false;
+  private setFloorSigns(on:boolean){
+    if(this.signsExtended===on)return;
+    this.signsExtended=on;
+    for(const change of this.floorSigns)change(on);
+  }
   private sign(text: string, x: number, y: number, z: number, yaw: number, width: number, color = "#234952"): void {
     const canvas = document.createElement("canvas");
     canvas.width = 512;
@@ -1178,6 +1151,13 @@ export class HospitalScene {
     ctx.fillText(text,256,65,488);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
+    if(/^(01|02)\s+\//.test(text)){
+      this.floorSigns.push(on=>{
+        ctx.fillStyle=color;ctx.fillRect(0,0,512,96);ctx.fillStyle="#f4efdc";
+        ctx.fillText(on?text.replace(/^01/,"00").replace(/^02/,"+1"):text,256,65,488);
+        map.needsUpdate=true;
+      });
+    }
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(width,width*96/512), new THREE.MeshBasicMaterial({ map }));
     panel.position.set(x,y,z);
     panel.rotation.y = yaw;
@@ -1229,7 +1209,7 @@ export class HospitalScene {
       this.box(this.scene,[1.45,.18,.78],[32,RISE+2.94,z],accent);
       for (const dx of [-.48,0,.48]) this.box(this.scene,[.34,.04,.54],[32+dx,RISE+2.834,z],this.exitLamp);
     }
-    this.box(this.scene,[.055,.48,28],[36.33,RISE+1.15,-21],accent);
+    this.box(this.originalWalls,[.055,.48,28],[36.33,RISE+1.15,-21],accent);
     this.box(this.scene,[.07,.34,16.2],[22.51,RISE+1.26,-20.6],accent);
     this.sign("02   /   CIRUGÍA",22.56,RISE+2,-20.6,Math.PI/2,3.45);
     this.sign("SALIDA    /    01",25,RISE+2.28,-34.97,0,2.79,"#25533e");
@@ -1411,68 +1391,11 @@ export class HospitalScene {
 
   private makePickup(kind: PickupKind): THREE.Group {
     const group = new THREE.Group();
-    if (kind === "battery") {
-      const cell = new THREE.Mesh(PICKUP_GEO.cell, PICKUP_MATS.dark);
-      cell.rotation.z = Math.PI / 2;
-      group.add(cell);
-      const cap = new THREE.Mesh(PICKUP_GEO.cap, PICKUP_MATS.green);
-      cap.rotation.z = Math.PI / 2;
-      cap.position.x = 0.24;
-      group.add(cap);
-    } else if (kind === "medkit") {
-      group.add(new THREE.Mesh(PICKUP_GEO.kit, PICKUP_MATS.pale));
-      const crossA = new THREE.Mesh(PICKUP_GEO.crossLong, PICKUP_MATS.ember);
-      const crossB = new THREE.Mesh(PICKUP_GEO.crossWide, PICKUP_MATS.ember);
-      crossA.position.z = 0.21;
-      crossB.position.z = 0.21;
-      group.add(crossA, crossB);
-    } else if (kind === "flare") {
-      const flare = new THREE.Mesh(PICKUP_GEO.flare, PICKUP_MATS.ember);
-      flare.rotation.z = Math.PI / 2;
-      group.add(flare);
-    } else if (kind==="blue" || kind==="amber"){
-      const card=new THREE.Mesh(PICKUP_GEO.tabletScreen,PICKUP_MATS[kind]);
-      const bar=new THREE.Mesh(PICKUP_GEO.crossWide,PICKUP_MATS.case);
-      bar.scale.set(1.72,.68,1);
-      bar.position.y=.052;
-      group.add(card,bar);
-    } else if (kind === "tablet") {
-      group.add(new THREE.Mesh(PICKUP_GEO.tablet, PICKUP_MATS.case));
-      const screen = new THREE.Mesh(PICKUP_GEO.tabletScreen, PICKUP_MATS.display);
-      screen.position.z = 0.03;
-      group.add(screen);
-    } else if (kind === "lever") {
-      group.add(new THREE.Mesh(PICKUP_GEO.bar,PICKUP_MATS.red));
-      const hook = new THREE.Mesh(PICKUP_GEO.hook,PICKUP_MATS.pale);
-      hook.position.set(-.077,.345,0);
-      group.add(hook);
-      group.children[0].rotation.z = hook.rotation.z = -.43;
-      hook.position.applyAxisAngle(new THREE.Vector3(0,0,1),-.43);
-    } else if (kind === "cable") {
-      for(const z of [-.08,0,.08]) {
-        const loop = new THREE.Mesh(PICKUP_GEO.coil,PICKUP_MATS.ember);
-        loop.position.z = z;
-        group.add(loop);
-      }
-      const tape = new THREE.Mesh(PICKUP_GEO.toggle,PICKUP_MATS.dark);
-      tape.position.y = .218;
-      tape.scale.set(.54,.84,2.1);
-      group.add(tape);
-    } else {
-      group.add(new THREE.Mesh(PICKUP_GEO.breaker,PICKUP_MATS.yellow));
-      const toggle = new THREE.Mesh(PICKUP_GEO.toggle,PICKUP_MATS.dark);
-      toggle.position.z = .12;
-      toggle.rotation.x = .41;
-      group.add(toggle);
-    }
+    group.add(pickupModel(kind));
     const label = new THREE.Sprite(itemMaterial(kind));
     label.position.y = .64;
     group.userData.label = label;
     group.add(label);
-    if (kind!=="tablet" && kind!=="blue" && kind!=="amber") group.add(new THREE.Mesh(PICKUP_GEO.glow, PICKUP_GLOW[kind]));
-    group.traverse((object) => {
-      if (object instanceof THREE.Mesh) object.receiveShadow = true;
-    });
     return group;
   }
 
@@ -1534,6 +1457,7 @@ export class HospitalScene {
     this.camera.fov = active ? 59 : 76;
     this.camera.updateProjectionMatrix();
     if (active) {
+      this.syncArchitecture(undefined,[],0);
       this.wing.view=undefined;
       this.attack = this.work = null;
       this.setFlashlight(false);
@@ -1587,7 +1511,7 @@ export class HospitalScene {
   }
 
   setMonsterTarget(x: number, z: number, yaw: number, visible: boolean, stunned: boolean, running: boolean): void {
-    if (!this.monsterTarget.visible && visible) this.monsterState = { x, z, yaw };
+    if ((!this.monsterTarget.visible || Math.hypot(x-this.monsterState.x,z-this.monsterState.z)>5) && visible) this.monsterState = { x, z, yaw };
     this.monsterTarget.x = x;
     this.monsterTarget.z = z;
     this.monsterTarget.yaw = yaw;
@@ -1709,6 +1633,7 @@ export class HospitalScene {
 
   update(dt: number): void {
     this.time += dt;
+    this.extended.update(this.camera.position.x,this.time,dt);
     this.laboratory.update(dt);
     this.wing.advance(dt,this.time,options.flicker);
     this.effects.update(dt);
@@ -1805,7 +1730,7 @@ export class HospitalScene {
       const label: THREE.Sprite = mesh.userData.label;
       const distance = this.camera.position.distanceTo(mesh.position);
       label.visible = distance<8 && distance>2 && !this.nightLight.visible;
-      const width = Math.max(.29, distance*Math.min(.46,this.camera.aspect*.68));
+      const width = Math.max(.29, Math.min(1.65,distance*Math.min(.35,this.camera.aspect*.55)));
       label.scale.set(width,width/4.8,1);
       if (!mesh.userData.fixed && !this.steady) {
         const wave=this.time*2.25+mesh.userData.phase;
@@ -1846,18 +1771,29 @@ export class HospitalScene {
     if(!this.titleMode){
       const eye=this.camera.position;
       const lower=THREE.MathUtils.smoothstep(-eye.x,14.5,22.5);
-      const fill=(.73-lower*.47)*(.13+.87*power(eye.x,eye.z));
+      const area=zone(eye.x),tunnel=area===BIO && eye.z<BIO_Z-17.8;
+      const gallery=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,33,38):0;
+      const gateLight=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,48,51):0;
+      const base=area===PSY?.64:area===ROOF?.43:area===BIO?(tunnel?.005+gallery*.105+gateLight*.1:.39):.73-lower*.47;
+      const fill=base*(.13+.87*power(eye.x,eye.z));
+      const fog=this.scene.fog as THREE.FogExp2;
+      fog.color.setHex(area===ROOF?0x142339:tunnel?0x010203:area===PSY?0x241d15:0x172324);
+      fog.density=tunnel?.096-.025*gallery:area===BIO?.036:.017;
       for(const light of this.hallLights)light.intensity=THREE.MathUtils.damp(light.intensity,light.userData.strength*fill,9,dt);
       const lab=eye.x<LAB.top;
       this.emergency.color.setHex(alarm?0xff270d:lab?0x73efed:lower>.5?0xff9940:0xc2d0c2);
-      if(alarm)this.emergency.position.set(eye.x,eye.y+1.33,eye.z);
+      if(area){
+        this.emergency.color.setHex(area===PSY?0xffb568:gallery?0x9ddae6:area===BIO?0x83ffc1:0xaacaff);
+        this.emergency.position.set(eye.x,eye.y+1.52,eye.z-1.2);
+      }
+      else if(alarm)this.emergency.position.set(eye.x,eye.y+1.33,eye.z);
       else if(lab){
         const x=Math.max(LAB.chamber,eye.x-1);
         this.emergency.position.set(x,floorY(x)+3,LAB.z);
       }
       else if(lower>.5)this.emergency.position.set(-24,-1.32,-24);
       else this.emergency.position.set(-5.3,2.8,-26);
-      this.emergency.intensity=(alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
+      this.emergency.intensity=(area?(tunnel?gallery*3+gateLight*6:area===PSY?17:11):alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
     }
     this.flickerLights.forEach((lamp, lampIndex) => {
       const base = Number(lamp.userData.baseIntensity ?? 9);

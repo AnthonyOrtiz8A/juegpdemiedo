@@ -4,6 +4,7 @@ export const items = {
   flashlight: { name: "Linterna", icon: "flashlight" },
   tablet: { name: "Tableta", icon: "tablet" },
   flare: { name: "Bengala", icon: "flame" },
+  adrenaline: { name: "Adrenalina", icon: "syringe" },
   medkit: { name: "Botiquín", icon: "cross" },
 } as const;
 
@@ -15,6 +16,7 @@ export function ownedItems(me: PlayerView): Item[] {
     switch (item) {
       case "flashlight": return true;
       case "tablet": return me.hasTablet;
+      case "adrenaline": return me.doses > 0;
       case "flare": return me.flares > 0;
       case "medkit": return me.medkits > 0;
     }
@@ -25,6 +27,7 @@ export function itemAction(item: Item, me: PlayerView, lightOn: boolean, disable
   switch (item) {
     case "flashlight": return { name: lightOn ? "Apagar" : "Encender", enabled: me.battery > 0 && !disabledLight };
     case "tablet": return { name: "Cámaras", enabled: me.hasTablet && me.battery > 0 };
+    case "adrenaline": return { name: "Usar", enabled: me.doses > 0 };
     case "flare": return { name: "Arrojar", enabled: me.flares > 0 };
     case "medkit": return me.injured
       ? { name: "Curarte", enabled: me.medkits > 0 }

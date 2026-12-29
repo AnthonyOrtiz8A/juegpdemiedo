@@ -34,6 +34,10 @@ export const APP_MARKUP = `
     <div class="entry-panel">
       <h1>PASILLO<br/><em>CIEGO</em></h1>
       <p class="entry-copy">Encuentra los dos informes. Enciende el generador del sótano y escapa antes de que el celador te alcance.</p>
+      <div class="mode-choice" role="group" aria-label="Modo al crear una sala">
+        <button type="button" data-mode="original" aria-pressed="true">Original</button>
+        <button type="button" data-mode="extended" aria-pressed="false">Con extensiones</button>
+      </div>
       <label class="field-label" for="player-name">NOMBRE DE JUGADOR</label>
       <input id="player-name" maxlength="18" autocomplete="nickname" placeholder="Tu nombre" />
       <div class="room-actions">
@@ -53,9 +57,13 @@ export const APP_MARKUP = `
 
     <aside class="lobby-panel" id="lobby-panel" hidden>
       <div class="lobby-heading"><div><span class="micro-label">SALA ABIERTA</span><h2 id="lobby-code">-----</h2></div><button class="icon-button small" id="copy-code" type="button" aria-label="Copiar código" title="Copiar código"><i data-lucide="copy"></i></button></div>
+      <div id="lobby-mode"></div>
       <p class="lobby-instruction">Comparte el código para reunir al grupo.</p>
       <div class="lobby-list" id="lobby-list"></div>
       <label id="monster-choice" hidden>MONSTRUO<select id="monster-player"><option value="">Aleatorio</option></select></label>
+      <label id="bot-choice" hidden>DIFICULTAD<select id="bot-level">
+            ${Object.entries(PRACTICE_LEVELS).map(([id,level])=>`<option value="${id}" ${id==="normal"?"selected":""}>${level.label}</option>`).join("")}
+          </select></label>
       <button class="action-button action-primary full-width" id="start-game" type="button" disabled><i data-lucide="play"></i><span>EMPEZAR PARTIDA</span></button>
       <button class="action-button action-secondary full-width" id="back-menu" type="button">SALIR DE LA SALA</button>
       <p class="waiting-note" id="waiting-note">Esperando a otra persona…</p>

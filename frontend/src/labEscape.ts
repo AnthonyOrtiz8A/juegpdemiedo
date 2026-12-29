@@ -56,7 +56,9 @@ function buildLab(room:T.Object3D,playable:boolean){
   const center=playable?2:5, length=playable?12:20;
   box(0,-.12,center,11,.22,length,steel);
   box(0,4.5,center,11,.12,length,black);
-  box(0,2.2,-4.1,11,4.5,.15,tile);
+  const back=new T.Group();
+  if(!playable)room.add(back);
+  box(0,2.2,-4.1,11,4.5,.15,tile,back);
   box(0,3.59,.01,3.62,.82,.1,panel("LABORATORIO 02","AISLAMIENTO   /   NIVEL -2","#c1f7ed"));
   box(0,.05,-1.9,3.6,.1,4,black);
   box(0,.105,-.07,3.28,.03,.09,led);
@@ -64,9 +66,9 @@ function buildLab(room:T.Object3D,playable:boolean){
   box(0,3.04,-1.6,2.5,.04,.5,led);
   for(let i=-4;i<=4;i++){
     box(i,0,center,.015,.008,length,black);
-    box(i,2.1,-4,.014,4.2,.02,steel);
+    box(i,2.1,-4,.014,4.2,.02,steel,back);
   }
-  for(const y of [.47,.94,1.41,1.88,2.35,2.82])box(0,y,-4,9,.012,.02,steel);
+  for(const y of [.47,.94,1.41,1.88,2.35,2.82])box(0,y,-4,9,.012,.02,steel,back);
   const gates:T.Group[]=[];
   for(const s of [-1,1]){
     box(5*s,2.18,center,.2,4.5,length,tile);
@@ -123,12 +125,12 @@ function buildLab(room:T.Object3D,playable:boolean){
       box(Math.cos(angle)*1.4,.017,.35+(i%9)*.27,.055+i%3*.055,.018,.048,i%6?tile:led).rotation.y=angle;
     }
   }
-  return {gates,unit,tube,maps,materials,box,led,tile};
+  return {back,gates,unit,tube,maps,materials,box,led,tile};
 }
 
 export function addLaboratory(scene:T.Scene){
   const lab=new T.Group();
-  const {gates,unit,led}=buildLab(lab,true);
+  const {back,gates,unit,led}=buildLab(lab,true);
   // Las hojas móviles se montan después de agrupar la geometría estática.
   const seal=new T.Group();
   for(const [i,gate] of gates.entries()){
@@ -143,6 +145,8 @@ export function addLaboratory(scene:T.Scene){
   seal.visible=false;
   lab.rotation.y=Math.PI/2;
   lab.position.set(LAB.chamber,-2*RISE,LAB.z);
+  back.rotation.copy(lab.rotation);
+  back.position.copy(lab.position);
   scene.add(lab);
   const shards=new T.InstancedMesh(unit,led,46);
   shards.position.set(LAB.chamber,-2*RISE,LAB.z);
@@ -153,7 +157,7 @@ export function addLaboratory(scene:T.Scene){
   let glassAge=Infinity,impactAge=Infinity,damage=0;
   let closed=false,age=Infinity;
   return {
-    seal,shards,
+    back,seal,shards,
     shatter(){glassAge=0;shards.visible=true;},
     strike(hits:number){
       if(!closed || damage===hits)return;

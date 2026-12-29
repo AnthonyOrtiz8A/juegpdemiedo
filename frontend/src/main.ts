@@ -2,7 +2,7 @@ import {initOptions} from "./preferences";
 import "@fontsource/archivo-narrow/700.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./style.css";
-import { initControls, showToast } from "./hud";
+import { initControls, showToast, updateJoinButton } from "./hud";
 import { $, app, canvas, drawIcons, isTouch, shell } from "./dom";
 import { initInput, resetInput } from "./input";
 import { APP_MARKUP } from "./markup";
@@ -28,6 +28,7 @@ if (isTouch) matchMedia("(orientation: portrait)").addEventListener("change", re
 bindNetwork({
   onRoomUpdate: game.renderRoom,
   onDisconnectReset: game.resetToSetup,
+  resetInput,
   onSoundCue: (cue) => game.showSound(cue.yaw, cue.distance, cue.kind),
   onSoundCreak: game.handleCreak,
   onGameEnd: game.handleGameEnd,
@@ -49,6 +50,14 @@ initInput({
   setPaused: game.setPaused,
 });
 
+const modes=document.querySelectorAll<HTMLButtonElement>(".mode-choice button");
+const originalCopy=$(".entry-copy").textContent;
+modes.forEach(button=>button.onclick=()=>{
+  modes.forEach(mode=>mode.setAttribute("aria-pressed",String(mode===button)));
+  $(".entry-copy").textContent=button.dataset.mode==="extended"
+    ? "Explora Psiquiatría, la azotea y Contención. Escapa por Urgencias, en helicóptero o por los túneles."
+    : originalCopy;
+});
 $("#create-room").addEventListener("click", () => game.createRoom());
 $("#solo").addEventListener("click", () => game.createRoom(true));
 $("#back-menu").addEventListener("click", () => $("#leave-button").click());
@@ -76,6 +85,7 @@ const codeInput = $<HTMLInputElement>("#room-code");
 codeInput.onkeydown = event => { if (event.key==="Enter" && !event.repeat) $("#join-room").click(); };
 codeInput.addEventListener("input", () => {
   codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  updateJoinButton();
 });
 
 type FullscreenDocument = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };

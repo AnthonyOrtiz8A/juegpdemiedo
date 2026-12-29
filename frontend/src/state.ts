@@ -47,6 +47,7 @@ export interface InteractionTarget {
   job?: {kind:string;target:string};
   kind?: "panel" | "door" | "heal" | "carry" | "drop" | "scare";
   obstacle?: Obstacle;
+  rescueId?: number;
   pickupId?: string;
   playerId?: string;
   carryId?: string;
@@ -62,8 +63,7 @@ export interface GameState {
   pitch: number;
   selectedItem: Item;
   flashlightOn: boolean;
-  sprintHeld: boolean;
-  crouchHeld: boolean;
+  touchMode: "walk" | "sprint" | "crouch";
   paused: boolean;
   tabletOpen: boolean;
   watchId: string;
@@ -106,8 +106,7 @@ export const state: GameState = {
   pitch: 0,
   selectedItem: "flashlight",
   flashlightOn: true,
-  sprintHeld: false,
-  crouchHeld: false,
+  touchMode: "walk",
   paused: false,
   tabletOpen: false,
   watchId:"",
@@ -138,7 +137,7 @@ export const state: GameState = {
 };
 
 export function isCrouching(): boolean {
-  return state.crouchHeld || state.keys.has("KeyC") || state.keys.has("ControlLeft") || state.keys.has("ControlRight");
+  return state.touchMode === "crouch" || state.keys.has("KeyC") || state.keys.has("ControlLeft") || state.keys.has("ControlRight");
 }
 
 export function playing(): boolean {

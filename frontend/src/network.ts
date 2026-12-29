@@ -107,6 +107,7 @@ export interface PlayerStatePayload {
 export interface NetworkHandlers {
   onRoomUpdate(room: RoomView): void;
   onDisconnectReset(): void;
+  resetInput(): void;
   onSoundCue(cue: SoundCue): void;
   onSoundCreak(cue: CreakCue): void;
   onGameEnd(event: GameEndEvent): void;
@@ -135,22 +136,36 @@ export function socketId(): string | undefined {
 }
 
 export const net = {
-  createRoom(name: string, acknowledge: (result: ActionResult) => void): void {
-    socket.emit("room:create", {name}, acknowledge);
+  createRoom(name: string, mode:import("../../shared/expansion").Mode, acknowledge: (result: ActionResult) => void): void {
+    socket.emit("room:create", {name,mode}, acknowledge);
     socket.emit("profile:set",options.look);
   },
   joinRoom(code: string, name: string, acknowledge: (result: ActionResult) => void): void {
     socket.emit("room:join", {code,name}, acknowledge);
     socket.emit("profile:set",options.look);
   },
-  startGame(level: Difficulty, monsterId: string | undefined, acknowledge: (result: ActionResult) => void): void {
-    socket.emit("game:start", {level, intro:true, monsterId}, acknowledge);
+  startGame(level: Difficulty, monsterId: string | undefined, bot: boolean, acknowledge: (result: ActionResult) => void): void {
+    socket.emit("game:start", {level, intro:true, monsterId, bot}, acknowledge);
   },
   returnToLobby(): void {
     socket.emit("room:lobby");
   },
   playerState(payload: PlayerStatePayload): void {
     socket.emit("player:state", payload);
+  },
+  adrenaline():void {
+    socket.emit("action:adrenaline",(result:ActionResult)=>{
+      if(!result.ok) return showToast(result.message ?? "No puedes usar adrenalina ahora.");
+      getScene().reach(socket.id!,true,"heal");
+      playEffect("heal");
+      showToast("Adrenalina · Corre sin cansarte y empuja al celador si atrapa a alguien.",3200);
+    });
+  },
+  rescue(id:number):void {
+    socket.emit("duel:rescue",id,(result:ActionResult)=>{
+      if(result.ok) getScene().reach(socket.id!,true,"strike");
+      else showToast(result.message ?? "El forcejeo terminó.");
+    });
   },
   collect(id: string): void {
     socket.emit("action:collect", id, (result: ActionResult) => {
@@ -219,7 +234,7 @@ export function bindNetwork(handlers: NetworkHandlers): void {
     else if(socket.recovered) showToast("Conexión recuperada.");
   });
   socket.on("disconnect", () => {
-    state.keys.clear(); state.sprintHeld=false; state.joy.x=state.joy.y=0;
+    handlers.resetInput();
     updateConnection(false);
     if (state.room) showToast("Reconectando… Tu plaza se reserva durante 45 segundos.",45000);
   });
@@ -232,6 +247,7 @@ export function bindNetwork(handlers: NetworkHandlers): void {
     if(kind==="gateHit" || kind==="gateBreak")getScene().react("strike",state.me?.role==="monster");
     spatialSound(x,z,kind);
   });
+  socket.on("escape:alarm",(message:string)=>{playEffect("evacuate");showToast(message,4400);});
   socket.on("equipment:notice",(message:string)=>showToast(message));
   socket.on("connect_error", () => updateConnection(false));
   socket.on("room:update", (room: RoomView) => handlers.onRoomUpdate(expandSnapshot(room)));
@@ -242,7 +258,11 @@ export function bindNetwork(handlers: NetworkHandlers): void {
   });
   socket.on("parts:received", (name: string) => showToast("Recibiste las piezas de " + name + ".",3200));
   socket.on("player:snap", (data: { x: number; z: number; lives?: number; yaw?:number }) => {
-    if(data.yaw!==undefined) state.yaw=data.yaw;
+    if(data.yaw!==undefined) {
+      state.yaw=data.yaw;
+      state.pitch=0;
+      handlers.resetInput();
+    }
     if (data.lives !== undefined) {
       state.yaw = state.pitch = 0;
       showToast(data.lives === 1 ? "Te queda 1 vida." : "Te quedan " + data.lives + " vidas.", 3200);
@@ -256,7 +276,9 @@ export function bindNetwork(handlers: NetworkHandlers): void {
   socket.on("pickup:found", (event: PickupFoundEvent) => {
     getScene().reach(event.playerId, event.playerId === socket.id);
     const player = state.room?.players.find((item) => item.id === event.playerId);
-    if (event.kind==="blue" || event.kind==="amber") {
+    if(state.room?.extra && ["blue","yellow","red","purple","white"].includes(event.kind)){
+      showToast(PICKUP_LABELS[event.kind]+" · Acceso para todo el equipo",3000);
+    } else if (event.kind==="blue" || event.kind==="amber") {
       showToast(PICKUP_LABELS[event.kind]+" · acceso a "+(event.kind==="blue"?"Archivo":"Laboratorio")+" para todo el equipo.");
     } else if (event.kind === "tablet" && state.me?.role === "survivor") {
       showToast("Cámaras disponibles para todo el equipo. " + (isTouch ? "Elige Tableta y toca Cámaras." : "Pulsa Tab."),3200);

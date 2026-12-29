@@ -173,7 +173,7 @@ function spatial(context:AudioContext,{x,z,listener:l}:Position,sound:Effect){
   const dash=sound==="dash";
   const dashRadius=10;
   if(dash ? Math.hypot(dx,dy,dz)>=dashRadius : Math.hypot(dx,dz)>40) return;
-  const clear=!l.room || hasLineOfSight(l.x,l.z,x,z,undefined,collisionLayout(l.room.closed,l.room.blocked));
+  const clear=!l.room || hasLineOfSight(l.x,l.z,x,z,undefined,collisionLayout(l.room.closed,l.room.blocked,!!l.room.extra));
   const p=context.createPanner(), filter=context.createBiquadFilter();
   const cos=Math.cos(l.yaw),sin=Math.sin(l.yaw);
   p.panningModel="HRTF";
@@ -247,6 +247,23 @@ export function heartbeat(distance:number){
 }
 
 
+// Pulsos de las palas. El motor se acerca durante el descenso.
+let rotorAt=0;
+export function rotorSound(now:number,remaining:number,distance:number){
+  if(!ctx || !volume || document.hidden || remaining<0 || remaining>23000 || now<rotorAt)return;
+  rotorAt=now+320;
+  const level=.18*(1-remaining/24000)*Math.min(1,8/Math.max(distance,1));
+  for(let i=0;i<4;i++){
+    const t=ctx.currentTime+i*.08,blade=ctx.createOscillator(),gain=ctx.createGain();
+    blade.type="triangle";
+    blade.frequency.setValueAtTime(112+i*2,t);
+    blade.frequency.exponentialRampToValueAtTime(41,t+.079);
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(level*(i%2?.68:1),t+.009);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.08);
+    blade.connect(gain).connect(mix);blade.start(t);blade.stop(t+.081);
+  }
+}
 let intensity=0,pulseAt=0,alarmAt=0,cycle=0;
 export function tension(now:number,dt:number,chase:boolean,evacuating:boolean){
   intensity+=((chase?1:0)-intensity)*(1-Math.exp(-dt*(chase?3:.6)));

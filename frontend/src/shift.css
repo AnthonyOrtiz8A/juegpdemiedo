@@ -34,6 +34,15 @@
  #journal h2{font-size:22px;margin:4px 0}
  #keypad{grid-template-columns:repeat(6,1fr)}
  #keypad button{padding:5px}
+ #journal:has(#keypad:not([hidden]))>small{display:none}
+ #journal:has(#keypad:not([hidden])) h2{margin:0 0 6px;line-height:1.45}
+ #journal:has(#keypad:not([hidden])) #reports{gap:5px}
+ #journal:has(#keypad:not([hidden])) #reports div{padding:5px 8px}
+ #journal:has(#keypad:not([hidden])) #reports b{font-size:22px;line-height:1.1}
+ #journal #keypad{margin-top:6px}
+}
+@media(max-height:355px){
+ #journal:has(#keypad:not([hidden])) #reports small{display:none}
 }
 @media(max-width:550px){#warning{font-size:12px;top:36%}}
 #game-shell:has(#journal[open]) .game-hud{visibility:hidden}
@@ -43,3 +52,9 @@
  #game-shell.escaped canvas{animation:daylight 1.35s ease-out both}
  #game-shell.escaped #end-screen{animation:emerge .7s .68s both}
 }
+#route-air,#route-dark{white-space:pre-line}
+#routes b{color:#ffb780;letter-spacing:.04em}
+#journal #routes p{margin:2px 0 12px}
+#reports div:nth-child(3){border-color:#c985ff}
+#reports div:nth-child(4){border-color:#fc6854}
+#keypad #digits{font-size:clamp(16px,4vw,25px);letter-spacing:.08em}

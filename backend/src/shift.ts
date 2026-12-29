@@ -14,7 +14,8 @@ export class Shift {
   searched:string[]=[];
   scratches:string[]=[];
   radio=false;
-  notes=["",""];
+  notes:string[];
+  constructor(count=2){this.notes=Array(count).fill("");}
   reverse=Math.random()<.5;
   private readonly files=[Math.floor(Math.random()*2),2+Math.floor(Math.random()*2)];
   exitAt=0;
@@ -87,7 +88,7 @@ export class Shift {
   view(now:number,hunter:boolean):ShiftView {
     const left=(t:number)=>Math.max(0,t-now);
     return {
-      searched:this.searched,radio:this.radio,notes:hunter?["",""]:this.notes,reverse:this.reverse,
+      searched:this.searched,radio:this.radio,notes:hunter?this.notes.map(()=>""):this.notes,reverse:this.reverse,
       exitIn:this.exitAt?left(this.exitAt):-1,
       quiet:hunter?left(this.quietUntil):0,hushCooldown:left(this.hushReady),trickCooldown:left(this.trickReady),
       blackout:left(this.blackoutUntil),darkX:this.darkX,darkZ:this.darkZ,

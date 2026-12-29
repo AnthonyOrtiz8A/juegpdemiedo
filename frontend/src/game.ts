@@ -1,3 +1,5 @@
+import { REVIEW_CODE } from "../../shared/room";
+import { startReview } from "./review";
 import { GATE_HITS } from "../../shared/intro";
 import { syncDuel, renderDuel } from "./duel";
 import { syncIntro, renderIntro } from "./intro";
@@ -6,13 +8,14 @@ import { impact } from "./actionMotion";
 import { createMeter } from "./meter";
 import {options} from "./preferences";
 import { syncShift, peek, shiftAction, showJournal } from "./shift";
-import { nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, LOCKS, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
+import { stations, colors, zone, radioRequirement, stationHeight } from "../../shared/expansion";
+import { ADRENALINE, nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
 import { soundStep, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
 import { $, canvas, isTouch, shell } from "./dom";
 import { ownedItems, type Item } from "./inventory";
 import * as hud from "./hud";
-import { releasePointerLock, resetInput } from "./input";
+import { releasePointerLock, resetInput, stopSprint } from "./input";
 import { net, socket, socketId } from "./network";
 import { getScene } from "./runtime";
 import { isCrouching, playing, state } from "./state";
@@ -71,6 +74,7 @@ export function setPaused(next: boolean): void {
 }
 
 export function resetToSetup(): void {
+  leaveReview();
   const scene = getScene();
   $("#watch").hidden=$("#activity").hidden=true;
   shell.classList.remove("watching");
@@ -85,8 +89,7 @@ export function resetToSetup(): void {
   state.flashlightOn = true;
   closeTablet();
   setPaused(false);
-  state.crouchHeld = false;
-  $("#crouch-button").classList.remove("selected");
+  resetInput();
   scene.setFlashlight(false);
   scene.setMonsterTarget(0, 0, 0, false, false, false);
   scene.setPlayers([], "");
@@ -100,7 +103,7 @@ export function resetToSetup(): void {
   shell.classList.remove("is-injured", "is-hidden", "is-stunned");
   $<HTMLButtonElement>("#solo").disabled = !state.connected;
   $<HTMLButtonElement>("#create-room").disabled = !state.connected;
-  $<HTMLButtonElement>("#join-room").disabled = !state.connected;
+  hud.updateJoinButton();
   releasePointerLock();
 }
 
@@ -120,8 +123,7 @@ export function enterPhase(next: GamePhase): void {
     state.paused = false;
     hud.setPauseOverlay(false);
     closeTablet();
-    state.crouchHeld = false;
-    $("#crouch-button").classList.remove("selected");
+    resetInput();
     state.pitch = 0;
     state.selectedItem = "flashlight";
     $("#end-screen").hidden = true;
@@ -138,8 +140,7 @@ export function enterPhase(next: GamePhase): void {
     state.flashlightOn = true;
     closeTablet();
     setPaused(false);
-    state.crouchHeld = false;
-    $("#crouch-button").classList.remove("selected");
+    resetInput();
     $("#end-screen").hidden = true;
     getScene().setFlashlight(false);
     getScene().setPlayers([], "");
@@ -156,15 +157,16 @@ export function enterPhase(next: GamePhase): void {
 const carriedTarget = {x:0,z:0};
 let hideMotion: { start: number; x: number; z: number; eye: number } | null = null;
 export function renderRoom(next: RoomView): void {
+  leaveReview();
   const previousDuel=state.room?.duel;
   const leavingIntro = !!state.room?.introMs && !next.introMs;
   const radioEnded = !!state.room?.radioMs && !next.radioMs;
   const previous = state.me;
   const scene = getScene();
   state.room = next;
-  const signature = next.closed.join(",")+"|"+next.blocked.join(",");
+  const signature = next.mode+next.closed.join(",")+"|"+next.blocked.join(",");
   if (signature !== lastClosed) {
-    layout = collisionLayout(next.closed,next.blocked);
+    layout = collisionLayout(next.closed,next.blocked,!!next.extra);
     scene.syncDoors(next.closed);
     lastClosed = signature;
   }
@@ -193,6 +195,7 @@ export function renderRoom(next: RoomView): void {
   syncIntro(next.introMs ?? 0,scene,next.radioMs,state.me?.role==="monster");
   if (radioEnded && next.practice && state.paused && next.phase==="playing") socket.emit("practice:pause",true);
   if (leavingIntro) {
+    if(next.extra && state.me?.role==="survivor")hud.showToast("Tres rutas de escape · "+next.shift.notes.length+" informes para Urgencias. Consulta el diario.",5000);
     if(state.me?.role==="monster" && next.phase==="playing")scene.shatterGlass();
     resetInput();
     if (next.practice && document.hidden && next.phase==="playing") setPaused(true);
@@ -291,17 +294,36 @@ export function signalTeam(): void {
   socket.emit("team:signal", me.injured ? undefined : state.currentTarget?.pickupId);
 }
 
+const extendedSelected=()=>$('[data-mode="extended"]').getAttribute("aria-pressed")==="true";
+let review:ReturnType<typeof startReview>|undefined;
+function leaveReview(){
+  if(!review)return;
+  review.stop();
+  review=undefined;
+  lastClosed="-";
+  $<HTMLInputElement>("#room-code").value="";
+  hud.updateJoinButton();
+}
+
 export function createRoom(solo = false): void {
+  if(review)return;
   unlockAudio();
-  net.createRoom($<HTMLInputElement>("#player-name").value, (result) => {
+  const mode=extendedSelected()?"extended":"original";
+  net.createRoom($<HTMLInputElement>("#player-name").value, mode, (result) => {
     if (result.ok && solo) startGame();
     if (!result.ok) hud.showToast(result.message ?? "No se pudo crear la sala.");
   });
 }
 
 export function joinRoom(): void {
+  if(state.room || review)return;
+  const code=$<HTMLInputElement>("#room-code").value;
+  if(code===REVIEW_CODE){
+    review=startReview(getScene(),extendedSelected(),leaveReview);
+    return;
+  }
   unlockAudio();
-  net.joinRoom($<HTMLInputElement>("#room-code").value, $<HTMLInputElement>("#player-name").value, (result) => {
+  net.joinRoom(code, $<HTMLInputElement>("#player-name").value, (result) => {
     if (!result.ok) hud.showToast(result.message ?? "No se pudo entrar en la sala.");
   });
 }
@@ -309,7 +331,9 @@ export function joinRoom(): void {
 export function startGame(): void {
   unlockAudio();
   const monsterId = $<HTMLSelectElement>("#monster-player").value || undefined;
-  net.startGame($<HTMLSelectElement>("#difficulty").value as Difficulty, monsterId, (result) => {
+  const bot=monsterId==="bot";
+  const level=$<HTMLSelectElement>(bot?"#bot-level":"#difficulty").value as Difficulty;
+  net.startGame(level, bot?undefined:monsterId, bot, (result) => {
     if (!result.ok) hud.showToast(result.message ?? "No se pudo iniciar la partida.");
   });
 }
@@ -391,7 +415,7 @@ function pickupTarget(item: { id: string; kind: PickupKind; x: number; z: number
     depth: item.kind === "tablet" ? 0.5 : 0.62,
     height: 0.62,
     y: pickupHeight(item.kind),
-    color: item.kind === "tablet" ? 0x9fbe96 : 0xd59a68,
+    color: item.kind === "adrenaline" ? 0x45ffe0 : item.kind === "tablet" ? 0x9fbe96 : 0xd59a68,
     pickupId: item.id,
   }, distance, REACH.pickup);
 }
@@ -414,6 +438,17 @@ function updateInteractionTarget(): void {
       if (spot) target = { ...hideTarget(spot,0), id:"hide-exit", label:"Salir del refugio" };
     } else {
       const monster = me.role === "monster";
+      if (room.rescueId && !me.carrying) {
+        const beast = room.players.find(p=>p.role==="monster");
+        if (beast?.x != null && beast.z != null) {
+          const distance = Math.hypot(beast.x-pos.x,beast.z-pos.z);
+          if (distance<=ADRENALINE.reach && hasLineOfSight(pos.x,pos.z,beast.x,beast.z,undefined,layout)) {
+            return presentTarget(withReach({id:"rescue:"+room.rescueId, rescueId:room.rescueId,
+              action:"E",label:"Empujar al monstruo",x:beast.x,z:beast.z,y:1.1,
+              width:1,height:2.2,depth:1,color:0x45ffe0},distance,ADRENALINE.reach));
+          }
+        }
+      }
       if (me.carrying) {
         const partner = room.players.find(p => p.id === me.carrying);
         offer(withReach({ id:"drop", action:"E", label:"Soltar a " + partner?.name, kind:"drop",
@@ -427,6 +462,20 @@ function updateInteractionTarget(): void {
           color:0x9addca,job:{kind,target:id}},distance,reach),-.65);
       };
       if(!me.carrying){
+        const ex=room.extra;
+        if(ex && (!monster || room.gateHits===undefined)){
+          if(!monster)for(const d of stations){
+            if(d.id.startsWith("wheel-") && (!ex.done.includes("chains") || ex.done.includes("sluice")))continue;
+            const radio=d.id==="console" && ex.done.includes("console");
+            if((ex.done.includes(d.id) && (!radio || ex.done.includes("call"))) || (d.slot!==undefined && d.slot>=room.shift.notes.length) ||
+                (d.id==="keypad" && room.shift.exitIn>=0)) continue;
+            const dist=Math.hypot(d.x-pos.x,d.z-pos.z),y=stationHeight(d.id);
+            if(dist>4 || (dist>.88 && aimDistance(d.x,d.z,y,4,d.id)===null) ||
+              !hasLineOfSight(pos.x,pos.z,d.x,d.z,d.id,layout)) continue;
+            offer(withReach({id:"ext:"+d.id,action:"E",label:radio?"Sintonizar y pedir rescate":d.name,x:d.x,z:d.z,y,
+              width:1,height:1.1,depth:.8,color:0x7fe8c5,job:{kind:"extension",target:d.id}},dist,2.4),-1);
+          }
+        }
         if(!monster){
           for(const d of DRAWERS)if(!room.shift.searched.includes(d.id))
             equipment("search",d.id,d.x,d.z,.94,d.id==="radio"?"Recoger radios":"Registrar cajón",2.25,1.23);
@@ -460,11 +509,11 @@ function updateInteractionTarget(): void {
         const distance = aimDistance(door.x,door.z,1.32,3.6,door.id);
         if (distance === null) continue;
         const closed = room.closed.includes(door.id);
-        const key=LOCKS[door.id];
+        const key=doorKey(door.id,!!room.extra);
         // Desde dentro se interactúa con el mueble, sin que la puerta capture el botón.
         if(!monster && room.blocked.includes(door.id) && (pos.x-door.x)*Math.sign(door.x)>0) continue;
         const label=room.blocked.includes(door.id) ? monster?"Derribar puerta":"Puerta bloqueada" :
-          closed && key && !monster && !room.cards.includes(key) ? "Falta tarjeta "+(key==="blue"?"azul":"ámbar") :
+          closed && key && !monster && !room.cards.includes(key) ? "Falta tarjeta "+colors[key] :
           (closed?"Abrir ":"Cerrar ")+roomName(door);
         offer(withReach({id:"door:"+door.id,action:"E",label,
           kind:"door",obstacle:door,x:door.x,z:door.z,width:.34,height:2.43,depth:1.56,y:1.21,color:0xf4b47e},
@@ -484,7 +533,7 @@ function updateInteractionTarget(): void {
         }
         if (!monster) {
           const panelDistance = aimDistance(PANEL.x,PANEL.z,1.48,4);
-          if (room.shift.exitIn<0 && panelDistance !== null) {
+          if (room.shift.exitIn<0 && panelDistance !== null && !(room.extra && powered(room.panel))) {
             const label = powered(room.panel)?"Iniciar generador":!room.panel.lever ? (me.parts.lever ? "Abrir tablero" : "Falta la palanca") :
               me.parts.switch || me.parts.cable ? "Instalar piezas" : "Revisar tablero";
             offer(withReach({id:"panel",action:"E",kind:"panel",label,...PANEL,
@@ -550,6 +599,7 @@ export function useItem(item = state.selectedItem): void {
       if (!room.flashlightDisabled) toggleFlashlight();
       break;
     case "tablet": toggleTablet(); break;
+    case "adrenaline": if(me.doses && !room.adrenalineIn) net.adrenaline(); break;
     case "flare": useFlare(); break;
     case "medkit": me.injured ? healSelf() : giveMedkit(); break;
   }
@@ -583,6 +633,20 @@ export function interact(): void {
       hud.showToast(`Acércate para ${action}.`, 1800);
       return;
     }
+    if(target.rescueId) return net.rescue(target.rescueId);
+    if(target.job?.kind==="extension"){
+      if(target.job.target==="cutters")return showJournal("safe");
+      if(target.job.target==="console" && room.extra?.done.includes("console")){
+        const reason=radioRequirement(room.extra.done,powered(room.panel),room.cards);
+        if(reason)return hud.showToast(reason);
+        return showJournal("dispatch");
+      }
+      if(target.job.target==="keypad"){
+        if(!powered(room.panel))return hud.showToast("Restaura la electricidad en el sótano.");
+        return showJournal("generator");
+      }
+      return shiftAction("extension",target.job.target);
+    }
     if(target.job && ["search","tip"].includes(target.job.kind))return shiftAction(target.job.kind,target.job.target);
     if (target.job) return net.work(target.job.kind,target.job.target);
     if (target.kind === "door" && target.obstacle) {
@@ -605,7 +669,10 @@ export function interact(): void {
       net.heal(target.playerId);
       return;
     }
-    if (target.kind === "panel") return powered(room.panel)?showJournal(true):net.repair();
+    if (target.kind === "panel") {
+      if(!powered(room.panel))return net.repair();
+      return room.extra?showJournal():showJournal("generator");
+    }
     if (target.pickupId) {
       net.collect(target.pickupId);
       return;
@@ -731,11 +798,10 @@ export function handleCreak(cue: { yaw: number; distance: number }): void {
 let escapeStart=-Infinity;
 export function handleGameEnd(event: { phase: GamePhase; message: string; report: TurnReport }): void {
   setPaused(false);
-  state.crouchHeld = false;
-  $("#crouch-button").classList.remove("selected");
+  resetInput();
   closeTablet();
   $<HTMLDialogElement>("#options").close();
-  const escaped=event.phase==="won" && (state.room?.shift.exitIn??-1)>=0;
+  const escaped=event.phase==="won" && !zone(state.pos.x) && (state.room?.shift.exitIn??-1)>=0;
   shell.classList.toggle("escaped",escaped);
   escapeStart=escaped?performance.now():-Infinity;
   if(escaped){
@@ -785,7 +851,7 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
   const strafeInput = (state.keys.has("KeyD") || state.keys.has("ArrowRight") ? 1 : 0) - (state.keys.has("KeyA") || state.keys.has("ArrowLeft") ? 1 : 0) + state.joy.x;
   const length = Math.hypot(forwardInput, strafeInput);
   const dashing = me.role === "monster" && room.monsterDashing;
-  const sprint = me.role === "monster" ? dashing : !me.exhausted && !me.injured && !isCrouching() && (state.sprintHeld || state.keys.has("ShiftLeft") || state.keys.has("ShiftRight"));
+  const sprint = me.role === "monster" ? dashing : !me.exhausted && !me.injured && !isCrouching() && (state.touchMode === "sprint" || state.keys.has("ShiftLeft") || state.keys.has("ShiftRight"));
   if (length < 0.05) return { sprint, moving: false };
 
   const f = forwardInput / Math.max(1, length);
@@ -798,6 +864,7 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
     if(room.shift.slowed || nearStand(state.pos.x,state.pos.z,room.shift.tipped,layout))speed*=.4;
   } else {
     speed = me.injured || isCrouching() ? SPEED.injured : sprint ? SPEED.run : SPEED.walk;
+    if (room.adrenalineIn) speed *= ADRENALINE.speed;
     if (me.carrying) speed *= 0.8;
   }
   const dirX = -Math.sin(state.yaw) * f + Math.cos(state.yaw) * s;
@@ -868,7 +935,7 @@ function frame(now: number): void {
     }
     return;
   }
-  updateInteractionTarget();
+  if(!review)updateInteractionTarget();
   if (rawDt > 0 && rawDt < 100) state.smoothedFrame += (rawDt - state.smoothedFrame) * 0.06;
   if (!options.scale && now - state.qualityCheckAt > 1500 && !document.hidden) {
     state.qualityCheckAt = now;
@@ -877,11 +944,15 @@ function frame(now: number): void {
     else if (state.smoothedFrame < 19 && scene.renderScale < 1) scene.setRenderScale(scene.renderScale + 0.04);
   }
 
-  const active = playing();
+  const active = playing() || !!review;
   const me = state.me;
-  if (active && me) {
+  if (review) {
+    if(document.hidden || review.plan.open)return;
+  } else if (active && me) {
     if (state.tabletOpen && !me.caught && me.battery <= 0) closeTablet();
     const result = simulate(dt);
+    if (state.touchMode === "sprint" && (me.exhausted || me.injured || me.hidden || me.activity ||
+        me.carriedBy || me.caught || (state.joy.active && !result.moving))) stopSprint();
     getScene().adjustStride(result.moving && result.sprint && !state.vault, dt);
     if (result.moving && !state.vault) soundStep(now,result.sprint,isCrouching(),me.role==="monster",me.injured);
     breathe(now,me.stamina,me.hidden || me.caught || !!state.room?.shift.holding);
@@ -967,6 +1038,7 @@ function frame(now: number): void {
       nextTouchRender = Math.max(nextTouchRender, now - interval / 2) + interval;
     } else nextTouchRender = 0;
     const elapsed = (now - state.lastRender) / 1000;
+    review?.update(now,Math.min(.05, elapsed));
     scene.update(active ? (isTouch ? Math.min(.05, elapsed) : dt) : Math.min(.15, elapsed));
     scene.render();
     meter(now,options.metrics && !state.paused && state.phase==="playing",state.tabletOpen);

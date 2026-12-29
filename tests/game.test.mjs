@@ -1,3 +1,5 @@
+import { Expansion } from "../backend/src/expansion.ts";
+import { DRAIN_MS, TURN_MS, humidityOut, pumpParts, safeClues, sluiceWheels, documents, airParts, flights, RUN, BIO_Z, stations, BIO, PSY, PAD, DRAIN, zone } from "../shared/expansion.ts";
 import { GATE_HITS, GATE_HIT_MS, GLASS_MS } from "../shared/intro.ts";
 import { duelView } from "../frontend/src/duelScene.ts";
 import { Duel } from "../backend/src/duel.ts";
@@ -12,7 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { io } from "socket.io-client";
 import {Shift,jamPhase,JAM_DURATION} from "../backend/src/shift.ts";
-import { PASSAGES, CARTS, LAB_GATE, LAB, TIPPABLE, generatorKey, DRAWERS, SERVICE_STAIRS, rollLoot, LOCKS, SECURITY_CAMERAS, RESPAWN_POINTS, PANEL, SCARE_MS, wardAt, emptyParts, installParts, powered, collisionLayout, DOORS, STAIRS, floorY, RISE, findVault, hasLineOfSight, resolveMove, SPAWN_POINTS, MONSTER_SPAWN, PICKUP_SPAWNS, EXIT_POINT } from "../shared/map.ts";
+import { doorKey, PASSAGES, CARTS, LAB_GATE, LAB, TIPPABLE, generatorKey, DRAWERS, SERVICE_STAIRS, rollLoot, LOCKS, SECURITY_CAMERAS, RESPAWN_POINTS, PANEL, SCARE_MS, wardAt, emptyParts, installParts, powered, collisionLayout, DOORS, STAIRS, floorY, RISE, findVault, hasLineOfSight, resolveMove, SPAWN_POINTS, MONSTER_SPAWN, PICKUP_SPAWNS, EXIT_POINT } from "../shared/map.ts";
 import { ownedItems, itemAction } from "../frontend/src/inventory.ts";
 import { PracticeHunter } from "../backend/src/practice.ts";
 
@@ -308,6 +310,16 @@ test("La cámara del forcejeo respeta las paredes y la altura del lugar del ataq
   }
 });
 
+test("La adrenalina duplica solo los aciertos del superviviente",()=>{
+  const duel=new Duel(0,"a","m",true);
+  for(const id of ["a","m"]) duel.press(id,0,beatTime(0));
+  duel.press("a",0,beatTime(0));
+  assert.equal(duel.human.score,200);
+  assert.equal(duel.beast.score,100);
+  assert.equal(duel.view("m",2000).rival,200);
+  assert.equal(duel.view("a",2000).doubled,true);
+});
+
 test("El forcejeo puntúa precisión, compensa latencia y admite un intento por pulso",()=>{
   const d=new Duel(0,"a","m");
   assert.equal(d.view("other",0),undefined);
@@ -564,9 +576,9 @@ function pathTo(from,goal,free=collisionLayout([])) {
   }
   assert.fail(JSON.stringify(goal));
 }
-async function navigate(c,room,goal){
+async function navigate(c,room,goal,layout){
   const me=()=>room().players.find(p=>p.id===c.id);
-  const path=pathTo(me(),goal);
+  const path=pathTo(me(),goal,layout);
   let passedStand=false;
   for(const {x,z} of path){
     if(me().role==='monster' && room().shift.tipped.some(i=>Math.hypot(x-TIPPABLE[i].x,z-TIPPABLE[i].z)<2.3))passedStand=true;
@@ -582,8 +594,64 @@ async function navigate(c,room,goal){
     await delay(4);
   }
   const end=path.at(-1);
-  await waitFor(()=>Math.hypot(me().x-end.x,me().z-end.z)<.08);
+  // Al entrar en el radio de salida, el servidor termina la partida y detiene el movimiento.
+  await waitFor(()=>Math.hypot(me().x-end.x,me().z-end.z)<.08 || (goal===DRAIN && room().phase==="won"));
 }
+test("La adrenalina mantiene la resistencia y permite rescatar solo a corta distancia",{timeout:45000},async t=>{
+  const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
+  t.after(()=>clients.forEach(c=>c.disconnect()));
+  await Promise.all(clients.map(c=>once(c,"connect")));
+  const [helper,victim,monster]=clients;
+  const ack=(c,event,...args)=>c.timeout(2000).emitWithAck(event,...args);
+  let room;
+  helper.on("room:update",data=>room=data);
+  const {code}=await ack(helper,"room:create",{name:"Rescate"});
+  for(const c of [victim,monster])await ack(c,"room:join",{code});
+  await ack(helper,"game:start",{monsterId:monster.id});
+  await waitFor(()=>room?.phase==="playing");
+  const me=c=>room.players.find(p=>p.id===c.id);
+  const go=(c,goal)=>navigate(c,()=>room,goal);
+  assert.equal((await ack(helper,"action:adrenaline")).ok,false);
+  await go(helper,room.pickups.find(p=>p.id==="dose-a"));
+  assert.ok((await ack(helper,"action:collect","dose-a")).ok);
+  await go(victim,{x:0,z:7.65});
+  await go(monster,{x:0,z:7.65});
+  const attack=async()=>assert.ok((await ack(monster,"monster:scare",{targetId:victim.id})).ok);
+  for(const lives of [2,1]){
+    await attack();
+    await waitFor(()=>me(victim).lives===lives && !me(victim).respawning,4000);
+    await go(monster,me(victim));
+    await waitFor(()=>!me(victim).safe && !room.monsterScareReadyIn,5500);
+  }
+  // Evitar que una reaparición aleatoria junto a la pared limite el empujón.
+  for(const [actor,z] of [[victim,1],[monster,2]]){
+    await go(actor,{x:0,z});
+    actor.emit("player:state",{x:0,z,yaw:0,flashlight:false});
+    await waitFor(()=>me(actor).x===0 && me(actor).z===z);
+  }
+  await attack();
+  await waitFor(()=>room.grapple===victim.id);
+  assert.equal((await ack(helper,"duel:rescue",1)).ok,false);
+  assert.ok((await ack(helper,"action:adrenaline")).ok);
+  await waitFor(()=>room.rescueId && room.adrenalineIn>0);
+  const id=room.rescueId;
+  assert.equal(me(helper).doses,0);
+  assert.equal((await ack(helper,"duel:rescue",id)).ok,false);
+  await go(helper,me(monster));
+  const {x,z}=me(monster);
+  for(let i=0;i<5;i++){
+    helper.emit("player:state",{x:x+.12*(i%2),z,yaw:0,sprint:true,flashlight:false});
+    await delay(80);
+  }
+  assert.equal(me(helper).stamina,100);
+  assert.ok((await ack(helper,"duel:rescue",id)).ok);
+  await waitFor(()=>!room.grapple && room.pushed);
+  assert.ok(me(victim).safe && me(victim).lives===1);
+  assert.ok(Math.hypot(me(monster).x-x,me(monster).z-z)>1.7);
+  assert.equal((await ack(helper,"duel:rescue",id)).ok,false);
+  await waitFor(()=>!room.adrenalineIn,17000);
+});
+
 test("La tableta funciona bajo la cama sin delatar al jugador y hay avisos de pasos cercanos", {timeout:14000}, async t=>{
   const clients=[0,1].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
   t.after(()=>clients.forEach(c=>c.disconnect()));
@@ -766,6 +834,52 @@ test("Conservar piezas al reaparecer, heredarlas al quedar fuera y reparar la sa
   assert.ok(room.players.every(p=>!p.caught && p.lives===3));
 });
 
+test("Cooperativo · el celador elige a un superviviente visible y vulnerable",()=>{
+  const bot=new PracticeHunter(),origin={x:0,z:0};
+  const near={x:0,z:1,hidden:false,safeUntil:0},far={...near,z:3};
+  assert.equal(bot.chooseTarget(origin,[far,near],100,[]),near);
+  near.hidden=true;
+  assert.equal(bot.chooseTarget(origin,[near,far],100,[]),far);
+  near.hidden=false;near.safeUntil=200;
+  assert.equal(bot.chooseTarget(origin,[near,far],100,[]),far);
+  assert.equal(bot.chooseTarget(origin,[],100,[]),undefined);
+});
+
+for(const mode of ["original","extended"])test("Cooperativo · todos contra el bot en "+mode,{timeout:12000},async t=>{
+  const clients=Array.from({length:3},()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
+  t.after(()=>clients.forEach(c=>c.disconnect()));
+  await Promise.all(clients.map(c=>once(c,"connect")));
+  const [host,a,b]=clients;
+  let room;
+  a.on("room:update",r=>room=r);
+  const ack=(c,event,data)=>c.timeout(2000).emitWithAck(event,data);
+  const {code}=await ack(host,"room:create",{name:"Equipo",mode});
+  for(const c of [a,b])assert.ok((await ack(c,"room:join",{code})).ok);
+  const options={bot:true,level:"nightmare"};
+  assert.equal((await ack(a,"game:start",options)).ok,false);
+  assert.equal((await ack(host,"game:start",{...options,monsterId:b.id})).ok,false);
+  assert.ok((await ack(host,"game:start",options)).ok);
+  await waitFor(()=>room?.phase==="playing");
+  assert.equal(room.botDifficulty,"nightmare");
+  assert.equal(room.practice,undefined);
+  assert.equal(room.players.length,4);
+  assert.equal(room.players.filter(p=>p.role==="monster").length,1);
+  for(const c of clients)assert.equal(room.players.find(p=>p.id===c.id).role,"survivor");
+  if(mode==="extended")assert.equal(room.shift.notes.length,2);
+  a.emit("practice:pause",true);
+  const signal=once(b,"team:signal");
+  a.emit("team:signal");
+  assert.equal((await signal)[0].from,a.id);
+  host.disconnect();
+  await waitFor(()=>room.players.length===3 && room.hostId===a.id);
+  assert.equal(room.paused,false);
+  assert.equal(room.phase,"playing");
+  b.disconnect();
+  await waitFor(()=>room.players.length===2);
+  assert.equal(room.phase,"playing");
+  assert.equal(room.players.find(p=>p.id===a.id).role,"survivor");
+});
+
 test("Práctica conserva la dificultad y detiene al celador y la batería en pausa", {timeout:9000},async t=>{
   const client=io("http://localhost:3001",{forceNew:true,reconnection:false});
   t.after(()=>client.disconnect());
@@ -917,11 +1031,13 @@ test("Agotar la resistencia obliga a caminar hasta recuperar el aliento",{timeou
   const player=clients.find(c=>c.id===me().id);
   const origin=me();
   let i=0;
-  while(!me().exhausted && i<120){
+  const started = performance.now();
+  while(!me().exhausted && i<145){
     player.emit("player:state",{x:origin.x+(i++%2 ? .16:0),z:origin.z,yaw:0,sprint:true,flashlight:false});
     await delay(80);
   }
   assert.equal(me().exhausted,true);
+  assert.ok(performance.now()-started >= 8000, "La barra llena permite correr al menos ocho segundos");
   assert.equal(me().sprint,false);
   assert.ok(me().stamina<10);
   await delay(1500);
@@ -1014,4 +1130,283 @@ test("El cristal libera al celador antes de acabar la radio y la compuerta requi
   assert.ok(me(hunter).x>LAB.landing);
   await waitFor(()=>!states.get(human).radioMs,21000);
   assert.equal(clear(),true);
+});
+
+test("Extensiones · códigos según el grupo y escaleras compartidas con sabotaje temporal",()=>{
+  for(const [size,count] of [[1,2],[3,2],[4,3],[6,3],[7,4],[15,4]]){
+    const s=new Shift(documents(size));
+    assert.equal(s.notes.length,count);
+    s.notes=["12","34","56","78"].slice(0,count);
+    s.reverse=true;
+    assert.equal(generatorKey(s.notes,true),[...s.notes].reverse().join(""));
+    assert.equal(s.startExit("123",1000),false);
+    assert.ok(s.startExit(generatorKey(s.notes,true),2000));
+  }
+  const ex=new Expansion(),s=new Shift(4),layout=collisionLayout([],[],true);
+  const actor={id:"m",x:35.5,z:-10,role:"monster"};
+  const act=(id,now)=>ex.act(id,actor,now,[],layout,s);
+  assert.ok(act("cut:ward",1000).ok);
+  assert.ok(!act("ward0",2000).ok);
+  assert.ok(!act("cut:ward",3000).ok);
+  assert.equal(ex.view(2000).disabled,"ward");
+  assert.equal(ex.view(13001).disabled,"");
+  for(const f of flights){
+    const blocked=collisionLayout([f.id],[],true);
+    assert.notEqual(resolveMove(f.x,f.z,false,blocked).x,f.x);
+    for(let i=-4;i<=RUN*8+4;i++){
+      const x=f.x+f.dir*i/8;
+      assert.deepEqual(resolveMove(x,f.z,false,layout),{x,z:f.z});
+      assert.ok(Math.abs(floorY(x)-floorY(x-.125))<.07);
+    }
+  }
+  actor.role="survivor";
+  assert.ok(!act("cut:ward",50000).ok);
+  for(const d of stations.filter(d=>d.slot!==undefined)){
+    Object.assign(actor,{x:d.x,z:d.z});
+    assert.ok(act(d.id,50100).ok);
+    assert.equal(s.notes[d.slot].length,2);
+  }
+});
+
+test("Extensiones · la ruta a la tarjeta morada rodea la pared de la escalera",()=>{
+  const layout=collisionLayout(["vault","chains","sky"],[],true);
+  const route=pathTo({x:PSY-12.5,z:-10},{x:PSY-7,z:1},layout);
+  for(let i=1;i<route.length;i++){
+    const a=route[i-1],b=route[i];
+    assert.ok(hasLineOfSight(a.x,a.z,b.x,b.z,undefined,layout));
+  }
+});
+
+test("Extensiones · la central requiere entrega personal, electricidad e informes",()=>{
+  const ex=new Expansion(),s=new Shift(3),layout=collisionLayout([],[],true);
+  const actor={id:"a",role:"survivor",x:0,z:0};
+  const cards=["yellow","red","blue","purple","white"];
+  const act=(id,power=false,code="",at=1000)=>{
+    const {x,z}=stations.find(p=>p.id===(id==="call"?"console":id));
+    Object.assign(actor,{x,z});
+    return ex.act(id,actor,at,cards,layout,s,power,code).ok;
+  };
+  assert.ok(!act("call",true,"123456"));
+  assert.ok(!act("antenna-b"));
+  assert.ok(act("vault"));
+  for(const p of airParts){
+    assert.ok(!act(p.mount));
+    assert.ok(act(p.id));
+    assert.ok(!act(p.id));
+    actor.id="b";
+    assert.ok(!act(p.mount));
+    assert.equal(ex.transfer("a","b"),1);
+    assert.ok(act(p.mount));
+    actor.id="a";
+    assert.ok(!act(p.mount));
+  }
+  assert.ok(!act("call",true,""));
+  s.notes=["13","35","57"];s.reverse=false;
+  assert.ok(!act("call",false,"573513"));
+  assert.ok(!act("call",true,"133557"));
+  assert.equal(ex.heliAt,0);
+  assert.ok(act("call",true,"573513",2000));
+  assert.equal(s.exitAt,0);
+  assert.equal(ex.view(2000).heliIn,60000);
+  assert.ok(!act("call",true,"573513",3400));
+});
+
+test("Extensiones · combinación, válvulas y 40 segundos de drenaje real",()=>{
+  const ex=new Expansion(),s=new Shift(),actor={id:"a",role:"survivor",x:0,z:0};
+  const layout=collisionLayout(["chains","sluice"],[],true);
+  const act=(id,now=1000,power=true,code)=>{
+    const {x,z}=stations.find(p=>p.id===id);
+    Object.assign(actor,{x,z});
+    return ex.act(id,actor,now,[],layout,s,power,code).ok;
+  };
+  assert.ok(!act("cutters"));
+  for(const clue of safeClues)assert.ok(act(clue.id));
+  assert.equal(ex.view(1000,true).safe,undefined);
+  assert.ok(!act("cutters",1000,true,"0000"));
+  assert.ok(act("cutters",2000,true,ex.view(2000).safe.join("")));
+  assert.ok(!act("pump"));
+  for(const v of pumpParts){
+    assert.ok(act(v.id));
+    assert.ok(act(v.mount));
+  }
+  assert.ok(!act("pump",2000,false));
+  assert.ok(act("pump",3000));
+  assert.equal(ex.view(3000).drainIn,40000);
+  ex.resume(8000);
+  assert.ok(!act("chains",11000+DRAIN_MS-1));
+  assert.ok(act("chains",11000+DRAIN_MS));
+  assert.ok(!ex.done.includes("sluice"));
+  assert.equal(humidityOut({x:BIO,z:BIO_Z-25},100),true);
+  assert.equal(humidityOut({x:BIO,z:BIO_Z-25},2500),false);
+  assert.equal(humidityOut({x:0,z:-44},100),false);
+  assert.equal(humidityOut(airParts.find(p=>p.id==="fuel"),100),false);
+});
+
+test("Extensiones · la esclusa exige ocho segundos continuos y dos personas distintas",()=>{
+  const ex=new Expansion(),s=new Shift();
+  const wheels=sluiceWheels,layout=collisionLayout(["sluice"],[],true);
+  const start=(id,i)=>ex.act(wheels[i].id,{...wheels[i],role:"survivor",id},1000,[],layout,s).ok;
+  assert.ok(!start("a",0));
+  ex.done.push("chains");
+  assert.ok(start("a",0));
+  assert.ok(!start("a",1));
+  assert.ok(!start("b",0));
+  const tick=(now,count=2)=>ex.advance(now,count,()=>true);
+  assert.ok(!tick(5000));
+  assert.ok(!tick(14000));
+  assert.ok(start("b",1));
+  assert.ok(!tick(15000));
+  assert.equal(ex.view(16000).turnIn,7000);
+  ex.release("b");
+  assert.ok(!tick(23000));
+  assert.ok(start("b",1));
+  assert.ok(!tick(24000));
+  assert.ok(!ex.advance(30000,2,id=>id!=="a"));
+  assert.equal(ex.view(30001).turnIn,-1);
+  assert.ok(start("a",0));
+  assert.ok(!tick(31000));
+  assert.ok(!tick(31000+TURN_MS-1));
+  assert.ok(tick(31000+TURN_MS));
+  assert.ok(ex.done.includes("sluice"));
+  assert.ok(!start("a",0));
+  assert.equal(TURN_MS,8000);
+});
+
+test("Extensiones · las tres rutas se recorren y permiten escapar", {timeout:150000},async t=>{
+  await Promise.all(["main","roof","tunnel","duo"].map(async route=>{
+    const clients=(route==="duo"?[0,1,2]:[0,1]).map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
+    t.after(()=>clients.forEach(c=>c.disconnect()));
+    await Promise.all(clients.map(c=>once(c,"connect")));
+    const [c,m,partner]=clients;
+    const ack=(event,...args)=>c.timeout(4000).emitWithAck(event,...args);
+    let room,otherView;
+    c.on("room:update",data=>room=data);
+    partner?.on("room:update",data=>otherView=data);
+    const {code}=await ack("room:create",{name:"Equipo",mode:"extended"});
+    if(partner)await partner.timeout(4000).emitWithAck("room:join",{code,name:"Apoyo"});
+    await m.timeout(4000).emitWithAck("room:join",{code});
+    await ack("game:start",{monsterId:m.id});
+    await waitFor(()=>room.phase==="playing");
+    assert.equal(room.mode,"extended");
+    const me=()=>room.players.find(p=>p.id===c.id);
+    const go=async (goal,actor=c)=>{
+      const locked=room.closed.filter(id=>{
+        const key=doorKey(id,true);
+        return !DOORS.some(d=>d.id===id) || (key && !room.cards.includes(key));
+      });
+      await navigate(actor,()=>actor===c?room:otherView,goal,collisionLayout(locked,[],true));
+    };
+    const grab=async id=>{
+      const item=room.pickups.find(p=>p.id===id);
+      await go(item);
+      assert.ok((await ack("action:collect",id)).ok,id);
+      await waitFor(()=>!room.pickups.some(p=>p.id===id));
+    };
+    const act=async (id,goal)=>{
+      await go(goal??stations.find(d=>d.id===id));
+      const r=await ack("action:shift",{kind:"extension",target:id});
+      assert.ok(r.ok,id+" "+r.message);
+      await waitFor(()=>room.extra.done.includes(id));
+    };
+    const win=once(c,"game:end");
+    if(route==="tunnel" || route==="duo"){
+      for(const id of ["access-yellow","access-a","access-b","lever","cable","switch-a","switch-b","switch-c"])await grab(id);
+      for(const clue of safeClues)await act(clue.id);
+      await act("valve-a");
+      await go(PANEL);
+      for(let i=0;i<2;i++)assert.ok((await ack("action:repair")).ok);
+      await act("valve-b");
+      await act("inlet");
+      await act("outlet");
+      await act("pump");
+      assert.ok(room.extra.drainIn>38000);
+      await go(stations.find(d=>d.id==="cutters"));
+      assert.ok((await ack("action:shift",{kind:"safe",target:room.extra.safe.join("")})).ok);
+      await go({x:BIO,z:BIO_Z-17});
+      assert.ok(!(await ack("action:shift",{kind:"extension",target:"chains"})).ok);
+      await waitFor(()=>room.extra.drainIn===0,43000);
+      await act("chains",{x:BIO,z:BIO_Z-17});
+      await go({x:sluiceWheels[0].x,z:sluiceWheels[0].z+1});
+      assert.ok(room.closed.includes("sluice"));
+      assert.ok((await ack("action:shift",{kind:"extension",target:"wheel-0"})).ok);
+      if(partner){
+        await go({x:sluiceWheels[1].x,z:sluiceWheels[1].z+1},partner);
+        assert.equal(room.extra.turnIn,-1);
+        const turn=()=>partner.timeout(4000).emitWithAck("action:shift",{kind:"extension",target:"wheel-1"});
+        assert.ok((await turn()).ok);
+        await waitFor(()=>room.extra.turning===3 && room.extra.turnIn>0 && room.extra.turnIn<4500,6000);
+        partner.emit("drain:release");
+        await waitFor(()=>room.extra.turning===1 && room.extra.turnIn===-1);
+        assert.ok(room.closed.includes("sluice"));
+        assert.ok((await turn()).ok);
+        await waitFor(()=>room.extra.turnIn>7000);
+      }
+      await waitFor(()=>room.extra.turnIn>0);
+      await waitFor(()=>room.extra.done.includes("sluice"),10000);
+      assert.ok(!room.closed.includes("sluice"));
+      await go(DRAIN);
+      if(partner){
+        assert.equal(room.phase,"playing");
+        await go(DRAIN,partner);
+      }
+    }else{
+      for(const id of ["access-yellow","access-a","access-b","lever","cable","switch-a","switch-b","switch-c"])await grab(id);
+      for(const [i,d] of DRAWERS.slice(0,4).entries()){
+        if(room.shift.notes[i>>1])continue;
+        await go({x:d.x,z:d.z+([0,3].includes(i)?-1:1)});
+        assert.ok((await ack("action:shift",{kind:"search",target:d.id})).ok);
+        await waitFor(()=>room.shift.searched.includes(d.id));
+      }
+      const dispatch=()=>ack("action:shift",{kind:"dispatch",target:generatorKey(room.shift.notes,!room.shift.reverse)});
+      const consolePoint=stations.find(d=>d.id==="console");
+      if(route==="roof"){
+        await act("transceiver");
+        await act("antenna-a");
+        await grab("access-purple");
+        await act("vault",{x:PSY+2,z:-16});
+        await act("antenna-b");
+        await grab("access-white");
+        await act("fuel");
+        assert.ok(!room.extra.done.includes("chains"));
+        for(const part of airParts)await act(part.mount);
+        await go(consolePoint);
+        assert.ok(!(await dispatch()).ok);
+      }
+      await go(PANEL);
+      for(let i=0;i<2;i++)assert.ok((await ack("action:repair")).ok);
+      await waitFor(()=>powered(room.panel));
+      if(route==="roof"){
+        assert.ok(!(await dispatch()).ok);
+        await go(consolePoint);
+        assert.ok(!(await ack("action:shift",{kind:"extension",target:"call"})).ok);
+        await delay(940);
+        const result=await dispatch();
+        assert.ok(result.ok,result.message);
+        await waitFor(()=>room.extra.heliIn>58000);
+        await go(PAD);
+      }else{
+        const enter=()=>ack("action:shift",{kind:"generator",target:generatorKey(room.shift.notes,room.shift.reverse)});
+        assert.ok(!(await enter()).ok);
+        await go({x:1,z:-45});
+        assert.ok((await enter()).ok);
+      }
+    }
+    const [result]=await win;
+    assert.equal(result.phase,"won");
+    assert.match(result.message,route==="roof"?/helicóptero/:route==="main"?/salida/:/túneles/);
+  }));
+});
+
+test("Extensiones · el celador de práctica sigue al grupo por las escaleras",()=>{
+  const ai=new PracticeHunter("normal");
+  const hunter={x:34,z:-10,yaw:0},human={x:PSY,z:-7,hidden:false};
+  const layout=collisionLayout([],[],true);
+  let caught=false;
+  for(let i=0;i<300;i++){
+    const prev={...hunter};
+    if(ai.advance(hunter,human,i*50,.05,layout,[])){caught=true;break;}
+    assert.ok(Math.hypot(hunter.x-prev.x,hunter.z-prev.z)<.4);
+  }
+  assert.equal(zone(hunter.x),PSY);
+  assert.equal(caught,true);
 });

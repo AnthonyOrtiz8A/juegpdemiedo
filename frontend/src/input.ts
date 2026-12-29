@@ -34,7 +34,37 @@ export function releasePointerLock(): void {
   }
 }
 
+// El segundo dedo no siempre genera un clic mientras se arrastra el joystick.
+function bindAction(button: HTMLElement, action: () => void): void {
+  button.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch" || button.matches(":disabled")) return;
+    event.preventDefault();
+    action();
+  });
+  button.addEventListener("click", event => {
+    // Conserva ratón, teclado y activación accesible sin repetir el toque.
+    if (event.detail && (("pointerType" in event && event.pointerType === "touch") ||
+        (isTouch && !("pointerType" in event)))) return;
+    action();
+  });
+}
+
+function setTouchMode(mode: typeof state.touchMode): void {
+  state.touchMode = mode;
+  for (const id of ["sprint", "crouch"]) {
+    const button = $("#"+id+"-button");
+    button.classList.toggle("selected", mode === id);
+    if (state.me?.role === "survivor") button.setAttribute("aria-pressed", String(mode === id));
+    else button.removeAttribute("aria-pressed");
+  }
+}
+
+export function stopSprint(): void {
+  if (state.touchMode === "sprint") setTouchMode("walk");
+}
+
 function resetJoystick(): void {
+  stopSprint();
   state.joy.active = false;
   state.joy.x = 0;
   state.joy.y = 0;
@@ -42,17 +72,30 @@ function resetJoystick(): void {
   $("#joystick-knob").style.transform = "translate(0, 0)";
 }
 
+let wheelInput: string | number | undefined;
+function releaseWheel(input = wheelInput): void {
+  if (wheelInput === undefined || input !== wheelInput) return;
+  wheelInput = undefined;
+  if (socket.connected) socket.emit("drain:release");
+}
+
 export function resetInput(): void {
+  releaseWheel();
   state.keys.clear();
-  state.crouchHeld = false;
-  state.sprintHeld = false;
+  setTouchMode("walk");
   state.lookPointer = -1;
   resetJoystick();
-  $("#crouch-button").classList.remove("selected");
-  $("#sprint-button").classList.remove("selected");
 }
 
 export function initInput(actions: InputActions): void {
+  const interact = (input: string | number) => {
+    const target = state.currentTarget;
+    if (target?.reachable && target.job?.target.startsWith("wheel-")) {
+      if (wheelInput !== undefined) return;
+      wheelInput = input;
+    }
+    actions.interact();
+  };
   const closeCamera = () => {
     actions.closeTablet();
     if (!isTouch && !state.me?.caught && !document.pointerLockElement) void canvas.requestPointerLock?.()?.catch(()=>{});
@@ -106,7 +149,7 @@ export function initInput(actions: InputActions): void {
       else if (SECURITY_CAMERAS[slot]) selectCamera(slot);
       return;
     }
-    if (state.me?.role === "survivor" && /^(Digit|Numpad)[1-4]$/.test(event.code)
+    if (state.me?.role === "survivor" && /^(Digit|Numpad)[1-5]$/.test(event.code)
         && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
       const item = ownedItems(state.me)[Number(event.code.slice(-1)) - 1];
@@ -128,7 +171,7 @@ export function initInput(actions: InputActions): void {
       if(state.me?.role==="monster") net.rage();
       else actions.useItem("flashlight");
     }
-    if (event.code === "KeyE") actions.interact();
+    if (event.code === "KeyE") interact(event.code);
     if (event.code === "KeyQ") {
       if (state.me?.role === "monster") actions.scare();
       else actions.useItem("flare");
@@ -140,7 +183,11 @@ export function initInput(actions: InputActions): void {
     if (event.code === "ShiftLeft" || event.code === "ShiftRight") actions.monsterDash();
     if (event.code === "Space") actions.vault();
   });
-  window.addEventListener("keyup", (event) => state.keys.delete(event.code));
+  window.addEventListener("keyup", event => {
+    state.keys.delete(event.code);
+    releaseWheel(event.code);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) releaseWheel(); });
   window.addEventListener("blur", resetInput);
   window.addEventListener("pointerdown", unlockAudio, { once: false });
   shell.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -168,7 +215,7 @@ export function initInput(actions: InputActions): void {
   });
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (state.room?.introMs || state.paused || state.room?.phase !== "playing" || state.lookPointer !== -1) return;
+    if (state.room?.introMs || state.paused || (state.room?.phase !== "playing" && !shell.classList.contains("reviewing")) || state.lookPointer !== -1) return;
     if (!isTouch && document.pointerLockElement === canvas && event.button === 0) {
       actions.useItem();
       return;
@@ -203,47 +250,28 @@ export function initInput(actions: InputActions): void {
   joystick.addEventListener("pointermove", (event) => {
     if (state.joyPointer === event.pointerId) updateJoystick(event.clientX, event.clientY);
   });
-  joystick.addEventListener("pointerup", resetJoystick);
-  joystick.addEventListener("pointercancel", resetJoystick);
-  joystick.addEventListener("lostpointercapture", resetJoystick);
-
-  sprintButton.addEventListener("pointerdown", (event) => {
-    if (state.paused || sprintButton.disabled) return;
-    if (state.me?.role === "monster") {
-      actions.monsterDash();
-      return;
-    }
-    sprintButton.setPointerCapture(event.pointerId);
-    state.sprintHeld = true;
-    sprintButton.classList.add("selected");
-  });
-  const endSprint = (): void => {
-    state.sprintHeld = false;
-    sprintButton.classList.remove("selected");
+  const endJoystick = (event: PointerEvent) => {
+    if (event.pointerId === state.joyPointer) resetJoystick();
   };
-  sprintButton.addEventListener("pointerup", endSprint);
-  sprintButton.addEventListener("pointercancel", endSprint);
-  sprintButton.addEventListener("lostpointercapture", endSprint);
+  joystick.addEventListener("pointerup", endJoystick);
+  joystick.addEventListener("pointercancel", endJoystick);
+  joystick.addEventListener("lostpointercapture", endJoystick);
 
-  crouchButton.addEventListener("pointerdown", (event) => {
-    if (state.paused) return;
-    crouchButton.setPointerCapture(event.pointerId);
-    state.crouchHeld = true;
-    crouchButton.classList.add("selected");
+  bindAction(sprintButton, () => {
+    if (!playing() || sprintButton.disabled) return;
+    if (state.me?.role === "monster") return actions.monsterDash();
+    setTouchMode(state.touchMode === "sprint" ? "walk" : "sprint");
   });
-  const endCrouch = (): void => {
-    state.crouchHeld = false;
-    crouchButton.classList.remove("selected");
-  };
-  crouchButton.addEventListener("pointerup", endCrouch);
-  crouchButton.addEventListener("pointercancel", endCrouch);
-  crouchButton.addEventListener("lostpointercapture", endCrouch);
+  bindAction(crouchButton, () => {
+    if (!playing() || crouchButton.disabled || state.me?.role !== "survivor") return;
+    setTouchMode(state.touchMode === "crouch" ? "walk" : "crouch");
+  });
 
   for (const id of itemOrder) {
-    $("#slot-" + id).addEventListener("click", () => actions.selectItem(id));
+    bindAction($("#slot-" + id), () => actions.selectItem(id));
   }
-  $("#use-button").addEventListener("click", () => actions.useItem());
-  $("#give-button").addEventListener("click", actions.giveMedkit);
+  bindAction($("#use-button"), () => actions.useItem());
+  bindAction($("#give-button"), actions.giveMedkit);
   $("#leave-button").addEventListener("click", () => { socket.disconnect(); location.reload(); });
   $("#close-camera").addEventListener("click", closeCamera);
   $("#prev-camera").addEventListener("click", () => selectCamera(state.tabletCam-1));
@@ -274,18 +302,37 @@ export function initInput(actions: InputActions): void {
     actions.setPaused(false);
     if (!isTouch && state.room?.phase === "playing") void canvas.requestPointerLock?.();
   });
-  $("#signal-button").addEventListener("click", actions.signal);
-  $("#interact-button").addEventListener("click", actions.interact);
-  $("#vault-button").addEventListener("click", actions.vault);
-  $("#rage-button").addEventListener("click",()=>net.rage());
+  bindAction($("#signal-button"), actions.signal);
+  const hand = $<HTMLButtonElement>("#interact-button");
+  hand.addEventListener("pointerdown", event => {
+    if (hand.disabled || event.button !== 0) return;
+    event.preventDefault();
+    hand.setPointerCapture(event.pointerId);
+    interact(event.pointerId);
+  });
+  const endHold = (event: PointerEvent) => releaseWheel(event.pointerId);
+  hand.addEventListener("pointerup", endHold);
+  hand.addEventListener("pointercancel", endHold);
+  hand.addEventListener("lostpointercapture", endHold);
+  hand.addEventListener("keydown", event => {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (!event.repeat) interact(event.code);
+  });
+  hand.addEventListener("click", event => {
+    if (!event.detail) { interact("click"); releaseWheel("click"); }
+  });
+  bindAction($("#vault-button"), actions.vault);
+  bindAction($("#rage-button"), ()=>net.rage());
   $("#watch-cam").addEventListener("click",actions.toggleTablet);
   for(const dir of [-1,1]) $(dir<0?"#watch-prev":"#watch-next").onclick=()=>{
     const list=state.room?.players.filter(p=>p.role==="survivor" && !p.caught)??[];
     const index=list.findIndex(p=>p.id===state.watchId);
     state.watchId=list[(index+dir+list.length)%list.length]?.id??"";
   };
-  $("#jam-button").addEventListener("click", actions.monsterJam);
-  $("#scare-button").addEventListener("click", actions.scare);
+  bindAction($("#jam-button"), actions.monsterJam);
+  bindAction($("#scare-button"), actions.scare);
 
   if (isTouch) {
     $("#mobile-controls").hidden = false;

@@ -1,10 +1,13 @@
+import { REVIEW_CODE } from "../../shared/room.js";
+import { Expansion } from "./expansion.js";
+import { humidityOut, colors, documents, expandedLoot, gates, PAD, DRAIN, stations, flights, type Mode } from "../../shared/expansion.js";
 import { Duel } from "./duel.js";
-import { DUEL_MS } from "../../shared/duel.js";
+import { DUEL_MS, DECIDE_MS } from "../../shared/duel.js";
 import { PracticeHunter } from "./practice.js";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { Shift, jamPhase, JAM_DURATION, JAM_PULSES } from "./shift.js";
-import { nearStand, GLASS, DRAWERS, TIPPABLE, JAM_COOLDOWN, DASH_COOLDOWN, SCARE_COOLDOWN, SCARE_RANGE, PRACTICE_LEVELS, type Difficulty, type TurnReport, type TeamSignal, LOCKS, CARTS, cartAt, RAGE_MS, BLOCK_MS, SECURITY_CAMERAS, rollLoot, TABLET_POINT, PARTS, PANEL, SCARE_MS, emptyParts, installParts, powered, DOORS, collisionLayout, distanceToBoxCenter, floorY, EXIT_POINT, EXIT_RADIUS, MAX_LIVES, LAB_GATE, MONSTER_SPAWN, OBSTACLES, RESPAWN_POINTS, SPAWN_POINTS, SPEED, findVault, hasLineOfSight, hideExit, nearestHideSpot, resolveMove, wrapAngle, yawTo } from "../../shared/map.js";
+import { ADRENALINE, nearStand, GLASS, DRAWERS, TIPPABLE, JAM_COOLDOWN, DASH_COOLDOWN, SCARE_COOLDOWN, SCARE_RANGE, PRACTICE_LEVELS, type Difficulty, type TurnReport, type TeamSignal, doorKey, CARTS, cartAt, RAGE_MS, BLOCK_MS, SECURITY_CAMERAS, rollLoot, TABLET_POINT, PARTS, PANEL, SCARE_MS, emptyParts, installParts, powered, DOORS, collisionLayout, distanceToBoxCenter, floorY, EXIT_POINT, EXIT_RADIUS, MAX_LIVES, LAB_GATE, MONSTER_SPAWN, OBSTACLES, RESPAWN_POINTS, SPAWN_POINTS, SPEED, findVault, hasLineOfSight, hideExit, nearestHideSpot, resolveMove, wrapAngle, yawTo } from "../../shared/map.js";
 import { INTRO_MS, GLASS_MS, GATE_HITS, GATE_HIT_MS } from "../../shared/intro.js";
 import { packPlayer, packPickup, snapshotVersion } from "../../shared/snapshot.js";
 import type { Activity, Parts, HideKind, PickupKind } from "../../shared/map.js";
@@ -28,6 +31,8 @@ interface Player {
   usingTablet: boolean;
   battery: number;
   medkits: number;
+  doses: number;
+  adrenalineUntil: number;
   flares: number;
   hasTablet: boolean;
   look: number;
@@ -70,8 +75,11 @@ interface Pickup {
 const BOT_ID = "practice-hunter";
 
 interface Room {
+  mode:Mode;
+  extra?:Expansion;
   shift:Shift;
   hunter?: PracticeHunter;
+  cooperative?: boolean;
   pausedAt: number;
   introUntil?: number;
   gateHits?:number;
@@ -150,6 +158,7 @@ const pendingLeave = new Map<string,ReturnType<typeof setTimeout>>();
 const rooms = new Map<string, Room>();
 const roomOfPlayer = new Map<string, Room>();
 const TICK = 0.05;
+const SPRINT_DRAIN = 16 / 1.35; // 35 % más de carrera con la barra completa.
 // Porcentaje de carga por segundo. Las cámaras suspenden la linterna.
 const BATTERY_DRAIN = { flashlight: 100/90, tablet: 100/78 };
 const MAX_SPEED = 6.6;
@@ -167,7 +176,7 @@ function makeCode(): string {
   let code = "";
   do {
     code = Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-  } while (rooms.has(code));
+  } while (code === REVIEW_CODE || rooms.has(code));
   return code;
 }
 
@@ -188,6 +197,7 @@ function freshPlayer(id: string, name: string, index: number): Player {
     usingTablet: false,
     battery: 100,
     medkits: 0,
+    doses: 0, adrenalineUntil: 0,
     flares: 0,
     hasTablet: false, look:index%5, stamina:100, exhausted:false, work:null,
     injured: false,
@@ -267,6 +277,7 @@ function publicPlayer(player: Player, viewer: Player, flashlightDisabled: boolea
     crouching: player.crouching,
     battery: player.battery,
     medkits: player.medkits,
+    doses: player.doses,
     flares: player.flares,
     hasTablet: player.hasTablet,
     look: player.look, stamina:Math.round(player.stamina), exhausted:player.exhausted,
@@ -310,9 +321,13 @@ function sendRoomState(room: Room, reliable = true): void {
     shift.chase=(!room.introUntil || !!viewer.skippedIntro) && !viewer.caught && !viewer.respawnAt && !viewer.hidden && players.some(p=>(!room.introUntil || p.skippedIntro) && p.role!==viewer.role && !p.hidden && !p.caught && !p.respawnAt &&
       Math.hypot(p.x-viewer.x,p.z-viewer.z)<10 && hasLineOfSight(viewer.x,viewer.z,p.x,p.z,undefined,room.layout));
     (reliable ? audience : audience.volatile).emit("room:update", {
-      code: room.code, shift, grapple:room.duel?.target, duel:room.duel?.view(viewer.id,now),
+      mode:room.mode, extra:room.extra?.view(now,viewer.role==="monster"), code: room.code, shift, grapple:room.duel?.target, duel:room.duel?.view(viewer.id,now),
+      adrenalineIn: viewer.adrenalineUntil > now ? viewer.adrenalineUntil-now : undefined,
+      rescueId: room.duel && now-room.duel.start<DECIDE_MS && viewer.adrenalineUntil>now &&
+        !room.duel.participant(viewer.id) ? room.duel.id : undefined,
       phase: room.phase,
-      practice: room.hunter?.difficulty,
+      practice: room.cooperative ? undefined : room.hunter?.difficulty,
+      botDifficulty: room.cooperative ? room.hunter?.difficulty : undefined,
       paused: !!room.pausedAt,
       introMs: room.introUntil && !viewer.skippedIntro
         ? Math.max(1,room.introUntil-now-(viewer.role==="monster"?INTRO_MS-GLASS_MS:0)) : undefined,
@@ -321,7 +336,7 @@ function sendRoomState(room: Room, reliable = true): void {
       hostId: room.hostId,
       panel: room.panel,
       players: players.map(item => {
-        const view = publicPlayer(item, viewer, flashlightDisabled, now);
+        const view = publicPlayer(item, viewer, flashlightDisabled || (!!room.extra && humidityOut(item,now)), now);
         if (room.introUntil && !item.skippedIntro) {
           if(item.role==="monster" && viewer.role==="survivor")view.x=view.z=null;
           if(item.role==="survivor")view.safe=true;
@@ -337,7 +352,7 @@ function sendRoomState(room: Room, reliable = true): void {
       flareActive: now < room.flareUntil,
       pushed:now<(room.pushedUntil??0) || undefined,
       flashlightJammed: jammed,
-      flashlightDisabled,
+      flashlightDisabled:flashlightDisabled || (!!room.extra && viewer.role==="survivor" && humidityOut(viewer,now)),
       flashlightFlicker: room.jamPhase==="lit" || room.jamPhase==="dark",
       monsterDashing: room.dashUntil > now,
       monsterJamReadyIn: Math.max(0, room.jamReadyAt - now),
@@ -363,6 +378,7 @@ function resetPlayerForLobby(player: Player): void {
   player.usingTablet = false;
   player.battery = 100;
   player.medkits = 0;
+  player.doses = player.adrenalineUntil = 0;
   player.flares = 0;
   player.hasTablet = false;
   player.stamina=100; player.exhausted=false; player.work=null;
@@ -385,6 +401,7 @@ function resetPlayerForLobby(player: Player): void {
 function resetRoom(room: Room): void {
   room.players.delete(BOT_ID);
   room.hunter = undefined;
+  room.cooperative = false;
   room.pausedAt = 0;
   resetEquipment(room);
   room.closed = [];
@@ -449,10 +466,11 @@ function startGame(room: Room, monsterId?: string): boolean {
   });
   resetEquipment(room);
   room.closed = DOORS.map(d => d.id);
-  room.layout = collisionLayout(room.closed,[...room.blocks.keys()]);
+  if(room.extra)room.closed.push(...gates.map(g=>g.id),...flights.filter(f=>f.key).map(f=>f.id));
+  room.layout = collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
   room.doorReady.clear();
   room.phase = "playing";
-  room.pickups = rollLoot().map((spawn) => ({ ...spawn, collected: false }));
+  room.pickups = (room.extra ? expandedLoot(rollLoot()) : rollLoot()).map((spawn) => ({ ...spawn, collected: false }));
   room.panel = emptyParts();
   room.monsterStunned = false;
   room.flareUntil = 0;
@@ -478,7 +496,9 @@ function noiseToMonster(room: Room, source: Player, kind: string, range: number)
 
 function passParts(room: Room, owner: Player): void {
   const next = survivorsList(room).find(p => p !== owner && !p.caught);
-  if (!next || !PARTS.some(k => owner.parts[k])) return;
+  if(!next)return;
+  if(room.extra?.transfer(owner.id,next.id))io.to(next.id).emit("equipment:notice","Recibiste equipo de "+owner.name+". Revisa el diario.");
+  if (!PARTS.some(k => owner.parts[k])) return;
   for (const k of PARTS) next.parts[k] += owner.parts[k];
   owner.parts = emptyParts();
   io.to(next.id).emit("parts:received", owner.name);
@@ -496,7 +516,7 @@ function attackPlayer(room: Room, monster: Player, target: Player, now: number, 
     acknowledge?.({ok:true,out:false});
     return scarePlayer(room,target,now);
   }
-  const duel=room.duel=new Duel(now,target.id,monster.id);
+  const duel=room.duel=new Duel(now,target.id,monster.id,target.adrenalineUntil>now);
   for(const p of [monster,target]){
     p.work=null; p.vaultUntil=0;
     p.crouching=p.sprint=p.usingTablet=p.flashlight=p.holding=false;
@@ -517,16 +537,21 @@ function advanceDuel(room:Room,monster:Player,now:number){
   if(!target){room.duel=undefined;return;}
   d.advance(now,room.hunter?.difficulty);
   if(now-d.start<DUEL_MS)return;
+  finishDuel(room,monster,target,now,d.escaped===true);
+}
+
+function finishDuel(room:Room,monster:Player,target:Player,now:number,escaped:boolean,rescuer?:Player){
   room.duel=undefined;
   monster.lastStateAt=target.lastStateAt=now;
   monster.nextScareAt=now+SCARE_COOLDOWN;
-  if(!d.escaped)return scarePlayer(room,target,now);
+  if(!escaped)return scarePlayer(room,target,now);
   const dx=monster.x-target.x,dz=monster.z-target.z;
   const length=Math.hypot(dx,dz);
   const ux=length>.01?dx/length:Math.sin(monster.yaw);
   const uz=length>.01?dz/length:Math.cos(monster.yaw);
   // Pasos cortos para que el empujón no atraviese paredes o mobiliario.
-  for(let i=0;i<18;i++){
+  const steps=rescuer ? Math.round(ADRENALINE.push*10) : 18;
+  for(let i=0;i<steps;i++){
     const x=monster.x+.1*ux,z=monster.z+.1*uz;
     const point=resolveMove(x,z,false,room.layout);
     if(Math.hypot(point.x-x,point.z-z)>.001)break;
@@ -536,11 +561,15 @@ function advanceDuel(room:Room,monster:Player,now:number){
   room.pushedUntil=now+1500;
   room.monsterStunned=true;
   io.to(monster.id).emit("player:snap",{x:monster.x,z:monster.z});
-  io.to(room.code).emit("equipment:notice",target.name+" empujó al celador y escapó.");
+  if(rescuer){
+    io.to(room.code).emit("world:sound",{kind:"slam",x:target.x,z:target.z});
+    io.to(room.code).emit("equipment:notice",rescuer.name+" empujó al celador y salvó a "+target.name+".");
+  }else io.to(room.code).emit("equipment:notice",target.name+" empujó al celador y escapó.");
   sendRoomState(room);
 }
 
 function scarePlayer(room:Room,target:Player,now:number){
+  target.adrenalineUntil=0;
   target.work=null; target.stamina=100; target.exhausted=false;
   room.report.scares++;
   target.lives = Math.max(0, target.lives - 1);
@@ -582,7 +611,8 @@ function resetEquipment(room: Room) {
   room.duel=undefined; room.pushedUntil=undefined;
   room.introUntil = undefined;
   room.gateHits=undefined;
-  room.shift=new Shift();
+  room.extra=room.mode==="extended"?new Expansion():undefined;
+  room.shift=new Shift(room.extra ? documents(room.players.size-(room.hunter?1:0)) : 2);
   room.rageUsed=false;
   room.rageUntil=0;
   room.cards=[];
@@ -601,7 +631,7 @@ function moveCart(room: Room,id:string,block:boolean) {
     room.blocks.set(id,Date.now()+BLOCK_MS);
     if(!room.closed.includes(id)) room.closed.push(id);
   }else room.blocks.delete(id);
-  room.layout=collisionLayout(room.closed,[...room.blocks.keys()]);
+  room.layout=collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
   for(const p of room.players.values()){
     if(p.hidden || p.caught || distanceToBoxCenter(cart,p.x,p.z)>.36) continue;
     const next=resolveMove(p.x,p.z,false,room.layout);
@@ -661,7 +691,7 @@ function finishWork(room:Room,p:Player,now:number){
   }else {
     moveCart(room,target,false);
     room.closed=room.closed.filter(id=>id!==target);
-    room.layout=collisionLayout(room.closed,[...room.blocks.keys()]);
+    room.layout=collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
     room.doorReady.set(target,now+2400);
   }
   const sound=kind==="camera" ? (p.role==="monster"?"broken":"fixed") : kind==="push"?"pushed":kind==="pull"?"pulled":"breached";
@@ -669,7 +699,7 @@ function finishWork(room:Room,p:Player,now:number){
 }
 
 function rage(room:Room,player:Player,now:number):ActionResult {
-  if(player.role!=="monster" || room.rageUsed || room.monsterStunned || !room.shift.exitAt) return {ok:false};
+  if(player.role!=="monster" || room.rageUsed || room.monsterStunned || !room.shift.exitAt && !room.extra?.heliAt && !room.extra?.done.includes("chains")) return {ok:false};
   room.rageUntil=now+RAGE_MS;
   room.rageUsed=true;
   io.to(room.code).emit("equipment:notice","¡Furia! El celador acelera y derriba barricadas más rápido.");
@@ -690,15 +720,15 @@ function toggleDoor(room: Room, player: Player, id: string): ActionResult {
     if(player.role==="monster") return beginWork(room,player,"breach",id);
     return {ok:false,message:"Una barricada bloquea la puerta."};
   }
-  const key = LOCKS[id];
+  const key = doorKey(id,!!room.extra);
   if (opening && key && !room.cards.includes(key))
-    return {ok:false,message:"Falta la tarjeta "+(key==="blue"?"azul":"ámbar")+"."};
+    return {ok:false,message:"Falta la tarjeta "+colors[key]+"."};
   if (!opening && [...room.players.values()].some(p => !p.caught && distanceToBoxCenter(door, p.x, p.z) < .52)) {
     return { ok: false, message: "Hay alguien en el umbral." };
   }
   room.doorReady.set(id, now + 450);
   room.closed = opening ? room.closed.filter(key => key !== id) : [...room.closed, id];
-  room.layout = collisionLayout(room.closed,[...room.blocks.keys()]);
+  room.layout = collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
   noiseToMonster(room, player, "door", 16);
   io.to(room.code).emit("world:sound",{x:door.x,z:door.z,kind:opening?"door":"shut"});
   return { ok: true };
@@ -716,7 +746,7 @@ function activateJam(room: Room, monster: Player, now: number) {
 function updateSurvivors(room:Room, alive:Player[], now:number) {
   for (const player of alive) {
     const running=player.sprint && !player.exhausted && now-player.lastMoveAt<180 && !player.carriedBy && !player.hidden;
-    player.stamina=Math.min(100,Math.max(0,player.stamina+TICK*(player.holding?-22:running?-16:10)));
+    player.stamina=now<player.adrenalineUntil ? 100 : Math.min(100,Math.max(0,player.stamina+TICK*(player.holding?-22:running?-SPRINT_DRAIN:10)));
     if(player.stamina<=0){player.exhausted=true;player.sprint=false;}
     else if(player.stamina>=30) player.exhausted=false;
     if(!player.hidden || player.exhausted) player.holding=false;
@@ -728,10 +758,10 @@ function updateSurvivors(room:Room, alive:Player[], now:number) {
     player.glass=glass;
     if (!player.hidden && player.exhausted && now >= player.breathAt) {
       player.breathAt=now+1850;
-      noiseToMonster(room,player,"breath",11);
+      noiseToMonster(room,player,"breath",5.5);
     }
     if (player.carriedBy || player.work || player.battery <= 0) continue;
-    const lightOn = !player.hidden && player.flashlight && !lightsOff(room);
+    const lightOn = !player.hidden && player.flashlight && !lightsOff(room) && !(room.extra && humidityOut(player,now));
     if (player.usingTablet || lightOn) {
       const rate = player.usingTablet ? BATTERY_DRAIN.tablet : BATTERY_DRAIN.flashlight;
       player.battery = Math.max(0, player.battery - rate * TICK);
@@ -751,7 +781,7 @@ function strikeGate(room:Room,monster:Player,now:number):ActionResult {
   if(broken){
     room.gateHits=undefined;
     room.closed=room.closed.filter(id=>id!==LAB_GATE.id);
-    room.layout=collisionLayout(room.closed,[...room.blocks.keys()]);
+    room.layout=collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
   }
   io.to(room.code).emit("world:sound",{x:LAB_GATE.x,z:LAB_GATE.z,kind:broken?"gateBreak":"gateHit"});
   sendRoomState(room);
@@ -794,6 +824,13 @@ function gameTick(): void {
     }
     advanceDuel(room,monster,now);
     if(room.phase!=="playing")continue;
+    const disabled=room.extra?.disabled;
+    if(disabled && room.extra && now>=room.extra.repairAt){
+      room.closed=room.closed.filter(id=>id!==disabled);
+      room.extra.disabled="";
+      room.layout=collisionLayout(room.closed,[...room.blocks.keys()],true);
+      sendRoomState(room);
+    }
     for(const [id,until] of room.blocks) if(now>=until) moveCart(room,id,false);
     for(const p of players) finishWork(room,p,now);
     if(players.every(p=>p.id===BOT_ID || pendingLeave.has(p.id))) continue;
@@ -810,7 +847,7 @@ function gameTick(): void {
     room.jamPhase=jamPhase(room.jamUntil-now);
 
     const beamStun = !lightsOff(room) && alive.some((player) => {
-      if (!player.flashlight || player.battery <= 0 || player.hidden) return false;
+      if (!player.flashlight || player.battery <= 0 || player.hidden || (room.extra && humidityOut(player,now))) return false;
       const dx = monster.x - player.x;
       const dz = monster.z - player.z;
       const distance = Math.hypot(dx, dz);
@@ -822,8 +859,9 @@ function gameTick(): void {
       return Math.abs(wrapAngle(yawTo(dx, dz) - player.beamYaw)) < 0.27;
     });
     const s=room.shift;
-    if(!room.duel && room.hunter && alive.length && now>=s.hushReady && !room.monsterStunned && !s.exitAt && room.hunter.difficulty!=="calm"){
-      const target=alive[0];
+    const prey=room.duel?undefined:room.hunter?.chooseTarget(monster,alive,now,room.layout);
+    if(prey && room.hunter && now>=s.hushReady && !room.monsterStunned && !s.exitAt && room.hunter.difficulty!=="calm"){
+      const target=prey;
       if(Math.hypot(target.x-monster.x,target.z-monster.z)<12 && !hasLineOfSight(target.x,target.z,monster.x,monster.z,undefined,room.layout)){
         s.quietUntil=now+4000; s.hushReady=now+HUSH_COOLDOWN;
       }
@@ -839,7 +877,7 @@ function gameTick(): void {
         event==="lift"?EXIT_POINT:event==="whisper"?{x:p.x+Math.sin(p.yaw)*1.5,z:p.z+Math.cos(p.yaw)*1.5}:p;
       if(event==="slam" && nearest && distanceToBoxCenter(nearest,p.x,p.z)<10){
         room.closed.push(nearest.id);
-        room.layout=collisionLayout(room.closed,[...room.blocks.keys()]);
+        room.layout=collisionLayout(room.closed,[...room.blocks.keys()],!!room.extra);
       }
       if(event==="blackout") s.blackout(p.x,p.z,now);
       io.to(room.code).emit("ward:event",{kind:event,x:origin.x,z:origin.z});
@@ -854,39 +892,42 @@ function gameTick(): void {
       activateJam(room,monster,now);
 
     }
-    const solo = room.duel ? undefined : alive[0];
     if(room.hunter && room.gateHits!==undefined && !room.monsterStunned){
       if(monster.x<LAB_GATE.x-1.4){
         monster.x=Math.min(LAB_GATE.x-1.4,monster.x+TICK*SPEED.monsterDarkWalk);
       }else strikeGate(room,monster,now);
     }
-    if(!room.duel && room.hunter && room.shift.exitAt && !room.rageUsed) rage(room,monster,now);
+    if(!room.duel && room.hunter && (room.shift.exitAt || room.extra?.heliAt || room.extra?.done.includes("chains")) && !room.rageUsed) rage(room,monster,now);
     if (!room.duel && room.hunter && !monster.work && !room.monsterStunned) {
       const door = DOORS.find(d => room.closed.includes(d.id) && distanceToBoxCenter(d, monster.x, monster.z) < (room.blocks.has(d.id)?1.6:.84));
       if (door) {
-        const key=LOCKS[door.id];
+        const key=doorKey(door.id,!!room.extra);
         if(key && !room.cards.includes(key)) room.hunter.hear({x:0,z:door.z});
         else toggleDoor(room, monster, door.id);
       }
     }
-    if(room.hunter && solo?.hidden && !solo.holding && !monster.work && !room.monsterStunned && now>=monster.searchReadyAt){
-      const refuge=nearestHideSpot(monster.x,monster.z,1.6,solo.hideId??undefined,room.layout);
-      if(refuge && refuge.id===solo.hideId){
-        monster.searchReadyAt=now+4400;
-        io.to(room.code).emit("hiding:open",{id:refuge.id});
-        io.to(solo.id).emit("hiding:searched",{kind:refuge.hide});
-        if(Math.random()<(refuge.hide==="bed"?.2:.78)){
-          const point=solo.entry??hideExit(refuge);
-          const safe=resolveMove(point.x,point.z,false,room.layout);
-          solo.hidden=false;solo.hideId=null;solo.usingTablet=false;
-          Object.assign(solo,safe);
-          io.to(solo.id).emit("player:snap",safe);
+    if(room.hunter && !room.duel && !monster.work && !room.monsterStunned && now>=monster.searchReadyAt){
+      for(const hiddenPlayer of alive){
+        if(!hiddenPlayer.hidden || hiddenPlayer.holding)continue;
+        const refuge=nearestHideSpot(monster.x,monster.z,1.6,hiddenPlayer.hideId??undefined,room.layout);
+        if(refuge && refuge.id===hiddenPlayer.hideId){
+          monster.searchReadyAt=now+4400;
+          io.to(room.code).emit("hiding:open",{id:refuge.id});
+          io.to(hiddenPlayer.id).emit("hiding:searched",{kind:refuge.hide});
+          if(Math.random()<(refuge.hide==="bed"?.2:.78)){
+            const point=hiddenPlayer.entry??hideExit(refuge);
+            const safe=resolveMove(point.x,point.z,false,room.layout);
+            hiddenPlayer.hidden=false;hiddenPlayer.hideId=null;hiddenPlayer.usingTablet=false;
+            Object.assign(hiddenPlayer,safe);
+            io.to(hiddenPlayer.id).emit("player:snap",safe);
+          }
+          break;
         }
       }
     }
-    if (room.hunter && room.gateHits===undefined && solo && !monster.work && !room.monsterStunned && room.hunter.advance(monster, solo, now, TICK*(s.slowedUntil>now?.4:room.rageUntil>now?1.45:1), room.layout)
-        && now >= solo.safeUntil && now >= monster.nextScareAt) {
-      attackPlayer(room, monster, solo, now);
+    if (room.hunter && room.gateHits===undefined && prey && !monster.work && !room.monsterStunned && room.hunter.advance(monster, prey, now, TICK*(s.slowedUntil>now?.4:room.rageUntil>now?1.45:1), room.layout,room.extra?room.cards:undefined)
+        && now >= prey.safeUntil && now >= monster.nextScareAt) {
+      attackPlayer(room, monster, prey, now);
       continue;
     }
 
@@ -898,6 +939,18 @@ function gameTick(): void {
     }
 
     const stillAlive = alive;
+    if(room.extra?.advance(now,survivors.filter(p=>!p.caught).length,(id,wheel)=>{
+      const p=room.players.get(id);
+      return !!p && !p.caught && !p.respawnAt && !p.hidden && !p.work && !p.carriedBy && !p.carrying &&
+        !p.usingTablet && !room.duel?.participant(id) && !pendingLeave.has(id) && p.vaultUntil<=now &&
+        Math.hypot(p.x-wheel.x,p.z-wheel.z)<=2.4 && hasLineOfSight(p.x,p.z,wheel.x,wheel.z,undefined,room.layout);
+    })){
+      room.closed=room.closed.filter(id=>id!=="sluice");
+      room.layout=collisionLayout(room.closed,[...room.blocks.keys()],true);
+      io.to(room.code).emit("equipment:notice","Compuerta abierta · Reúnanse al fondo del desagüe.");
+      io.to(room.code).emit("world:sound",{kind:"metal",...DRAIN});
+      sendRoomState(room);
+    }
 
     for (const carrier of stillAlive) {
       if (!carrier.carrying) continue;
@@ -932,7 +985,7 @@ function gameTick(): void {
       const moving = now - survivor.lastMoveAt < 250;
       if (!moving) continue;
       if (survivor.sprint) {
-        noiseToMonster(room, survivor, "steps", 24);
+        noiseToMonster(room, survivor, "steps", 12);
         survivor.nextNoiseAt = now + 550 + Math.random() * 350;
       } else if (survivor.injured) {
         noiseToMonster(room, survivor, "limp", 14);
@@ -940,6 +993,15 @@ function gameTick(): void {
       }
     }
 
+    if(room.extra && !room.duel && !survivors.some(p=>p.respawnAt) && stillAlive.length){
+      const together=(point:{x:number;z:number})=>stillAlive.every(p=>Math.hypot(p.x-point.x,p.z-point.z)<EXIT_RADIUS);
+      if(room.extra.heliAt && now>=room.extra.heliAt && together(PAD)){
+        endGame(room,"won","El helicóptero evacuó al grupo desde la azotea.");continue;
+      }
+      if(room.extra.done.includes("sluice") && together(DRAIN)){
+        endGame(room,"won","El grupo escapó por los túneles de contención.");continue;
+      }
+    }
     const everyoneAtExit = !survivors.some(p => p.respawnAt) && stillAlive.length > 0 && stillAlive.every((player) => Math.hypot(player.x - EXIT_POINT.x, player.z - EXIT_POINT.z) < EXIT_RADIUS);
     if (!room.duel && s.exitAt && now>=s.exitAt && everyoneAtExit) {
       endGame(room, "won", "La salida cedió. El grupo escapó del hospital.");
@@ -962,11 +1024,11 @@ function handleLeave(socketId: string): void {
   if(room.duel?.participant(socketId))room.duel=undefined;
   room.players.delete(socketId);
   roomOfPlayer.delete(socketId);
-  if (room.players.size === 0 || room.hunter) {
+  if (room.players.size === (room.hunter ? 1 : 0)) {
     rooms.delete(room.code);
     return;
   }
-  if (room.hostId === socketId) room.hostId = room.players.keys().next().value ?? "";
+  if (room.hostId === socketId) room.hostId = [...room.players.keys()].find(id=>id!==BOT_ID) ?? "";
   if (room.phase === "playing") {
     const monster = findMonster(room);
     const survivors = [...room.players.values()].filter((player) => player.role === "survivor");
@@ -1029,10 +1091,11 @@ io.on("connection", (socket) => {
     return { room, player };
   };
 
-  socket.on("room:create", (payload: { name?: string }, acknowledge?: (result: JoinResult) => void) => {
+  socket.on("room:create", (payload: { name?: string; mode?:Mode }, acknowledge?: (result: JoinResult) => void) => {
     if (roomOfPlayer.has(socket.id)) return acknowledge?.({ ok: false, message: "Ya estás dentro de una sala." });
     const code = makeCode();
     const room: Room = {
+      mode:payload?.mode==="extended"?"extended":"original",
       shift:new Shift(),
       code,
       hostId: socket.id,
@@ -1073,7 +1136,7 @@ io.on("connection", (socket) => {
     sendRoomState(room);
   });
 
-  socket.on("game:start", (request?: Difficulty | {level: Difficulty; intro: boolean; monsterId?: string} | ((result: ActionResult) => void), ack?: (result: ActionResult) => void) => {
+  socket.on("game:start", (request?: Difficulty | {level: Difficulty; intro: boolean; monsterId?: string; bot?: boolean} | ((result: ActionResult) => void), ack?: (result: ActionResult) => void) => {
     const acknowledge = typeof request === "function" ? request : ack;
     const level = request && typeof request === "object" ? request.level : request;
     const ctx = getRoom();
@@ -1081,10 +1144,12 @@ io.on("connection", (socket) => {
     const { room } = ctx;
     if (room.hostId !== socket.id) return acknowledge?.({ ok: false, message: "Solo el anfitrión puede empezar la partida." });
     const monsterId = request && typeof request === "object" ? request.monsterId : undefined;
-    if (monsterId !== undefined && (room.players.size < 2 || !room.players.has(monsterId) || pendingLeave.has(monsterId))) {
+    const bot=typeof request==="object" && request?.bot===true;
+    if (monsterId !== undefined && (bot || room.players.size < 2 || !room.players.has(monsterId) || pendingLeave.has(monsterId))) {
       return acknowledge?.({ok:false, message:"Elige a un jugador conectado o selecciona Aleatorio."});
     }
-    if (room.phase === "lobby" && room.players.size === 1) {
+    if (room.phase === "lobby" && (room.players.size === 1 || bot)) {
+      room.cooperative=room.players.size>1;
       room.hunter = new PracticeHunter(level === "calm" || level === "nightmare" ? level : "normal");
       room.players.set(BOT_ID, freshPlayer(BOT_ID, "El celador", 1));
     }
@@ -1094,7 +1159,7 @@ io.on("connection", (socket) => {
       room.startedAt+=GLASS_MS;
       room.gateHits=0;
       room.closed.push(LAB_GATE.id);
-      room.layout=collisionLayout(room.closed);
+      room.layout=collisionLayout(room.closed,[],!!room.extra);
       room.shift.nextEvent += INTRO_MS;
     }
     io.to(room.code).emit("game:started", { code: room.code });
@@ -1113,7 +1178,7 @@ io.on("connection", (socket) => {
 
   socket.on("practice:pause", (paused: boolean) => {
     const room = roomOfPlayer.get(socket.id);
-    if (!room?.hunter || room.introUntil || room.phase !== "playing" || typeof paused !== "boolean" || paused === !!room.pausedAt) return;
+    if (!room?.hunter || room.cooperative || room.introUntil || room.phase !== "playing" || typeof paused !== "boolean" || paused === !!room.pausedAt) return;
     const now = Date.now();
     if (paused) room.pausedAt = now;
     else {
@@ -1123,6 +1188,7 @@ io.on("connection", (socket) => {
       if(room.duel)room.duel.start+=elapsed;
       if(room.pushedUntil)room.pushedUntil+=elapsed;
       room.shift.resume(elapsed);
+      room.extra?.resume(elapsed);
       if (room.flareUntil) room.flareUntil += elapsed;
       if (room.jamUntil) room.jamUntil += elapsed;
       if (room.jamReadyAt) room.jamReadyAt += elapsed;
@@ -1131,7 +1197,7 @@ io.on("connection", (socket) => {
       for (const [id, t] of room.doorReady) room.doorReady.set(id, t + elapsed);
       for (const p of room.players.values()) {
         if (p.work) p.work.start += elapsed;
-        for (const k of ["respawnAt","safeUntil","vaultUntil","nextScareAt","flareReadyAt","nextNoiseAt","nextFootstepAt","lastMoveAt","lastStateAt"] as const)
+        for (const k of ["adrenalineUntil","respawnAt","safeUntil","vaultUntil","nextScareAt","flareReadyAt","nextNoiseAt","nextFootstepAt","lastMoveAt","lastStateAt"] as const)
           if (p[k]) p[k] += elapsed;
       }
     }
@@ -1140,7 +1206,7 @@ io.on("connection", (socket) => {
 
   socket.on("team:signal", (id?: string) => {
     const ctx = getRoom();
-    if (!ctx || ctx.room.phase !== "playing" || ctx.room.hunter) return;
+    if (!ctx || ctx.room.phase !== "playing" || (ctx.room.hunter && !ctx.room.cooperative)) return;
     const { room, player } = ctx;
     if (player.role !== "survivor" || player.caught || player.signalReady > Date.now()) return;
     const item = room.pickups.find(p => p.id === id && !p.collected);
@@ -1230,6 +1296,7 @@ io.on("connection", (socket) => {
     const p=getRoom()?.player;
     if(p) p.holding=!!on && p.hidden && !p.exhausted && !p.caught;
   });
+  socket.on("drain:release",()=>roomOfPlayer.get(socket.id)?.extra?.release(socket.id));
   socket.on("action:shift",(data:{kind:string,target:string},ack?:(a:ActionResult)=>void)=>{
     const ctx=getRoom(), now=Date.now();
     if(!ctx || ctx.room.phase!=="playing" || typeof data?.target!=="string") return;
@@ -1238,6 +1305,27 @@ io.on("connection", (socket) => {
     const near=(d:{x:number,z:number},r=2.25)=>Math.hypot(p.x-d.x,p.z-d.z)<=r && hasLineOfSight(p.x,p.z,d.x,d.z,undefined,room.layout);
     const {kind,target}=data;
     let message="";
+    if((kind==="extension" || kind==="dispatch" || kind==="safe") && room.extra){
+      const action=kind==="dispatch"?"call":kind==="safe"?"cutters":target;
+      if(p.role==="monster" && (room.monsterStunned || room.gateHits!==undefined))return ack?.({ok:false});
+      const gate=flights.find(f=>"cut:"+f.id===action);
+      if(gate && [...room.players.values()].some(q=>!q.caught && Math.abs(q.x-gate.x)<.65 && Math.abs(q.z-gate.z)<1.75))
+        return ack?.({ok:false,message:"Hay alguien bajo la reja."});
+      const r=room.extra.act(action,p,now,room.cards,room.layout,s,powered(room.panel),kind==="extension"?undefined:target);
+      if(!r.ok)return ack?.({ok:false,message:r.message});
+      if(gate || r.open){
+        if(gate)room.closed.push(gate.id);
+        else room.closed=room.closed.filter(id=>id!==r.open);
+        room.layout=collisionLayout(room.closed,[...room.blocks.keys()],true);
+      }
+      io.to(room.code).emit("world:sound",{kind:gate||r.open?"metal":"signal",x:p.x,z:p.z});
+      if(r.alarm){
+        io.to(room.code).emit("escape:alarm",r.alarm);
+        if(action==="call" || action==="chains")room.hunter?.hear(p);
+      }
+      sendRoomState(room);
+      return ack?.({ok:true,message:r.message});
+    }
     if(p.role==="monster"){
       if(room.monsterStunned) return ack?.({ok:false});
       if(kind==="silent" && now>=s.hushReady){
@@ -1269,12 +1357,17 @@ io.on("connection", (socket) => {
         noiseToMonster(room,p,"vault",24);
         io.to(room.code).emit("ward:event",{...TIPPABLE[i],kind:"drag"});
       }
-    }else if(kind==="generator" && near(PANEL,2) && powered(room.panel)){
+    }else if(kind==="generator" && near(room.extra?stations.find(d=>d.id==="keypad")!:PANEL,room.extra?2.4:2) && powered(room.panel)){
       if(!s.startExit(target,now)){
-        if(!s.exitAt && now===s.nextTry-900) noiseToMonster(room,p,"door",40);
+        if(!s.exitAt && now===s.nextTry-900){
+          noiseToMonster(room,p,"door",40);
+          const monster=findMonster(room);
+          if(room.extra && monster)io.to(monster.id).emit("escape:alarm","Intento de salida · Urgencias");
+        }
         return ack?.({ok:false,message:"Comprueba los informes y el orden de los relés."});
       }
-      message="Generador activo. Vuelve a la salida.";
+      if(room.extra)room.hunter?.hear(p);
+      message=room.extra?"Código correcto. Reúne al equipo en Urgencias.":"Generador activo. Vuelve a la salida.";
       io.to(room.code).emit("ward:event",{...PANEL,kind:"evacuate"});
     }
     if(message) sendRoomState(room);
@@ -1322,10 +1415,18 @@ io.on("connection", (socket) => {
     if (best.kind === "battery" && player.battery >= 99) return acknowledge?.({ ok: false, message: "La batería está llena." });
     best.collected = true;
     room.report.collected++;
-    if (best.kind==="blue" || best.kind==="amber") room.cards.push(best.kind);
+    if (colors[best.kind]){
+      room.cards.push(best.kind);
+      const access=flights.find(f=>f.key===best.kind);
+      if(room.extra && (best.kind==="yellow" || access)){
+        room.closed=room.closed.filter(id=>access?id!==access.id:!id.startsWith("maintenance-"));
+        room.layout=collisionLayout(room.closed,[...room.blocks.keys()],true);
+      }
+    }
     if (best.kind === "battery") player.battery = Math.min(100, player.battery + 45);
     if (best.kind === "medkit") player.medkits += 1;
     if (best.kind === "flare") player.flares += 1;
+    if (best.kind === "adrenaline") player.doses++;
     if (best.kind === "tablet") {
       for (const survivor of survivorsList(room)) survivor.hasTablet = true;
     }
@@ -1334,6 +1435,36 @@ io.on("connection", (socket) => {
     noiseToMonster(room, player, "rustle", 9);
     acknowledge?.({ ok: true });
     sendRoomState(room);
+  });
+
+  socket.on("action:adrenaline", (ack?: (result:ActionResult)=>void) => {
+    const ctx=getRoom(), now=Date.now();
+    if(!ctx || ctx.room.phase!=="playing") return ack?.({ok:false});
+    const {room,player:p}=ctx;
+    if(p.role!=="survivor" || p.caught || p.hidden || p.carriedBy || p.vaultUntil>now || !p.doses || p.adrenalineUntil>now)
+      return ack?.({ok:false,message:"No puedes usar adrenalina ahora."});
+    p.doses--;
+    p.adrenalineUntil=now+ADRENALINE.duration;
+    p.stamina=100;
+    p.exhausted=false;
+    ack?.({ok:true});
+    sendRoomState(room);
+  });
+
+  socket.on("duel:rescue",(id:number,ack?: (result:ActionResult)=>void)=>{
+    const ctx=getRoom(), now=Date.now();
+    if(!ctx || ctx.room.phase!=="playing")return ack?.({ok:false});
+    const {room,player:p}=ctx;
+    const duel=room.duel;
+    if(!duel || duel.id!==id || now-duel.start>=DECIDE_MS || p.role!=="survivor" || p.caught ||
+       p.hidden || p.carriedBy || p.carrying || p.vaultUntil>now || p.adrenalineUntil<=now)
+      return ack?.({ok:false,message:"Necesitas adrenalina y un forcejeo en curso."});
+    const monster=room.players.get(duel.monster), target=room.players.get(duel.target);
+    if(!monster || !target || Math.hypot(p.x-monster.x,p.z-monster.z)>ADRENALINE.reach ||
+       !hasLineOfSight(p.x,p.z,monster.x,monster.z,undefined,room.layout))
+      return ack?.({ok:false,message:"Acércate al celador para empujarlo."});
+    finishDuel(room,monster,target,now,true,p);
+    ack?.({ok:true});
   });
 
   socket.on("action:repair", (ack?: (result: ActionResult) => void) => {
@@ -1347,7 +1478,7 @@ io.on("connection", (socket) => {
     if (!message) return ack?.({ok:false, message: room.panel.lever ? "Necesitas cable o switches." : "Necesitas la palanca."});
     noiseToMonster(room,p,"rustle",14);
     sendRoomState(room);
-    ack?.({ok:true,message});
+    ack?.({ok:true,message:room.extra && powered(room.panel)?"Electricidad restaurada · Teclado, central y bombas con corriente.":message});
   });
 
   socket.on("action:give", (payload: { targetId: string }) => {
@@ -1602,6 +1733,7 @@ io.on("connection", (socket) => {
     const id=socket.id,room=roomOfPlayer.get(id);
     const p=room?.players.get(id);
     if(!room || !p) return;
+    room.extra?.release(id);
     if(reason==="client namespace disconnect" || reason==="server namespace disconnect") return handleLeave(id);
     p.sprint=p.flashlight=p.usingTablet=false;
     p.work=null;

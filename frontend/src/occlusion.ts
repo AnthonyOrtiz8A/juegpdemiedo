@@ -12,7 +12,7 @@ type Screen = {
 
 // Planos interiores de los muros opacos. Solo se unen tramos de la misma altura.
 // Al cerrar una puerta, sus dos hojas y el dintel completan la pared.
-function wallPlanes(closed: ReadonlySet<string>) {
+function wallPlanes(closed: ReadonlySet<string>,extended:boolean) {
   const planes: Screen[] = [];
   function insert(o:Obstacle, axis:Screen["axis"], bottom:number, top:number) {
     const center = axis==="x" ? o.z : o.x;
@@ -20,6 +20,7 @@ function wallPlanes(closed: ReadonlySet<string>) {
     planes.push({axis, at:o[axis], start:center-half, end:center+half, bottom, top});
   }
   for (const o of OBSTACLES) {
+    if(extended && (o.id==="lab-back" || o.id==="upper-east"))continue;
     if (o.kind!=="wall") continue;
     if(o.id.startsWith("lab-bank-") || o.id.startsWith("lab-stair-")){
       insert(o,"x",-2*RISE,4-RISE);
@@ -76,6 +77,10 @@ export class HospitalOcclusion {
   private readonly closed = new Set<string>();
   private planes:Screen[]=[];
   private dirty=true;
+  private extended=false;
+  setExtended(active:boolean){
+    if(this.extended!==active){this.extended=active;this.dirty=true;}
+  }
   private readonly previous=new Vector3(Infinity,Infinity,Infinity);
 
   track(object:Object3D,bounds=new Box3().setFromObject(object)) {
@@ -99,7 +104,7 @@ export class HospitalOcclusion {
     // La rotación y el zoom se resuelven aparte en el frustum de Three.js.
     if (!this.dirty && this.previous.equals(eye)) return;
     if (this.dirty) {
-      this.planes=wallPlanes(this.closed);
+      this.planes=wallPlanes(this.closed,this.extended);
       this.dirty=false;
     }
     this.previous.copy(eye);

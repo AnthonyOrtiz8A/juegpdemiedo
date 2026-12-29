@@ -16,6 +16,7 @@ export interface PlayerView {
   crouching: boolean;
   battery: number;
   medkits: number;
+  doses: number;
   flares: number;
   hasTablet: boolean;
   look: number;
@@ -46,6 +47,10 @@ export interface PickupView {
 }
 
 export interface RoomView {
+  mode:import("../../shared/expansion").Mode;
+  extra?:import("../../shared/expansion").ExpansionView;
+  adrenalineIn?:number;
+  rescueId?:number;
   grapple?:string;
   duel?:import("../../shared/duel").DuelView;
   shift:import("../../shared/map").ShiftView;
@@ -53,6 +58,7 @@ export interface RoomView {
   phase: GamePhase;
   hostId: string;
   practice?: Difficulty;
+  botDifficulty?: Difficulty;
   introMs?: number;
   gateHits?:number;
   radioMs?: number;

@@ -59,6 +59,7 @@ export function syncDuel(d:DuelView|undefined,fresh:boolean,freeze=false){
     panel.hidden=false;
     shell.classList.add("in-duel");
     title.textContent=state.me?.role==="monster"?"ATRAPA AL HUMANO":"EMPUJA AL MONSTRUO";
+    if(d.doubled) title.textContent+=" · HUMANO ×2";
     help.textContent=(isTouch?"TOCA LA PANTALLA":"CLIC IZQUIERDO")+" AL CRUZAR EL CENTRO";
     playEffect("breath");
   }

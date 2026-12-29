@@ -1,3 +1,4 @@
+import { BIO, PSY, ROOF, BIO_Z, DRAIN_END, RUN, flights, stairWalls, stairGates, zone, extensionWalls, gates, type ExtraCard } from "./expansion.js";
 export const PRACTICE_LEVELS = {
   calm: { label: "Exploración", speed: .78, sight: 11, hearing: .7, reaction: 680 },
   normal: { label: "Normal", speed: 1, sight: 16, hearing: 1, reaction: 420 },
@@ -19,11 +20,13 @@ export interface TurnReport {
 }
 export type HideKind = "bed" | "closet";
 export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "fixture" | "wall";
-export type PickupKind = "battery" | "medkit" | "flare" | Part | "tablet" | "blue" | "amber";
+export const ADRENALINE = { duration:15000, speed:1.25, reach:2.5, push:3.2 } as const;
+export type PickupKind = ExtraCard | "adrenaline" | "battery" | "medkit" | "flare" | Part | "tablet" | "blue" | "amber";
 
 export type Part = "lever" | "switch" | "cable";
 export const PICKUP_LABELS: Record<PickupKind,string> = {
-  blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", tablet:"Tableta",
+  yellow:"Tarjeta amarilla", red:"Tarjeta roja", purple:"Tarjeta morada", white:"Tarjeta blanca",
+  adrenaline:"Adrenalina", blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", tablet:"Tableta",
   lever:"Palanca", switch:"Switch", cable:"Rollo de cable"
 };
 export type Parts = Record<Part, number>;
@@ -197,10 +200,12 @@ export interface ShiftView {
   winded:boolean; holding:boolean; covered:boolean; chase:boolean; slowed:boolean;
 }
 export function generatorKey(notes:string[],reverse:boolean) {
-  return reverse ? notes[1]+notes[0] : notes[0]+notes[1];
+  return (reverse ? [...notes].reverse() : notes).join("");
 }
 
 export function floorY(x: number): number {
+  if(x>36.5) return RISE*(1+Math.min(1,(x-36.5)/RUN)+Math.max(0,Math.min(1,(x-PSY-12)/RUN)));
+  if(x< -52.5)return -RISE*(2+Math.min(1,(-52.5-x)/RUN));
   if(x<LAB.top) return -RISE * (1 + Math.min(1,(LAB.top-x)/(LAB.top-LAB.landing)));
   if(x<WEST_EDGE) return -RISE*Math.min(1,(WEST_EDGE-x)/(WEST_EDGE-LOWER));
   return RISE * Math.max(0, Math.min(1, (x - BASE_EDGE) / (LANDING - BASE_EDGE)));
@@ -228,7 +233,7 @@ function partition(id:string,x:number,z:number){
 
 const wards: {door: Obstacle; from: number; to: number}[] = [];
 export function wardAt(x: number, z: number) {
-  if(x<WEST_EDGE) return undefined;
+  if(x<WEST_EDGE || zone(x)) return undefined;
   const side = x >= 27 ? 27 : x > 2.2 && x < BASE_EDGE ? 2.2 : x < -2.2 ? -2.2 : 0;
   return wards.find(w => w.door.x === side && z >= w.from && z <= w.to)?.door;
 }
@@ -375,6 +380,13 @@ export function roomName(door: Obstacle): string {
 }
 
 export const LOCKS: Partial<Record<string,"blue"|"amber">> = { "w-c4-l":"blue", "or-2":"amber" };
+export function doorKey(id:string,extended:boolean){
+  if(extended){
+    if(id==="or-2")return "red";
+    if(id==="down-s" || id==="w-c2-l")return "yellow";
+  }
+  return LOCKS[id];
+}
 export const CARTS = DOORS.filter(d=>["w-c1-l","w-c2-r","w-c3-l","w-c4-r","w-c5-l","w-c6-r","or-1","or-3"].includes(d.id));
 export function cartAt(d: Obstacle, blocked: boolean): Obstacle {
   return {id:"trolley-"+d.id, kind:"cart", x:d.x+Math.sign(d.x)*.68,
@@ -385,11 +397,17 @@ export interface Activity {kind:TaskKind; target:string; progress:number; durati
 export const RAGE_MS=8000;
 export const BLOCK_MS=14000;
 export const LAB_GATE=wall("lab-seal",LAB.landing,LAB.z,.28,3);
-export function collisionLayout(closed: readonly string[], blocked: readonly string[]=[]): Obstacle[] {
-  return OBSTACLES.concat(closed.includes(LAB_GATE.id)?[LAB_GATE]:[],DOORS.filter(d => closed.includes(d.id)),CARTS.map(d=>cartAt(d,blocked.includes(d.id))));
+const connected=OBSTACLES.filter(o=>o.id!=="lab-back" && o.id!=="upper-east").concat(extensionWalls,stairWalls);
+const accessGates=gates.concat(stairGates);
+export function collisionLayout(closed: readonly string[], blocked: readonly string[]=[],extended=false): Obstacle[] {
+  return (extended?connected:OBSTACLES).concat(extended?accessGates.filter(g=>closed.includes(g.id)):[],closed.includes(LAB_GATE.id)?[LAB_GATE]:[],DOORS.filter(d => closed.includes(d.id)),CARTS.map(d=>cartAt(d,blocked.includes(d.id))));
 }
 
 export const PICKUP_SPAWNS: PickupSpawn[] = [
+  { id:"dose-a",kind:"adrenaline",x:-8,z:3.3 },
+  { id:"dose-b",kind:"adrenaline",x:0,z:-25 },
+  { id:"dose-c",kind:"adrenaline",x:25,z:-24 },
+  { id:"dose-d",kind:"adrenaline",x:-26,z:-27 },
   { id:"lab-cell",kind:"battery",x:LAB.chamber-1.7,z:LAB.z },
   { id:"lower-cell",kind:"battery",x:-26,z:-19 },
   { id:"lower-kit",kind:"medkit",x:-30,z:-32 },
@@ -510,7 +528,22 @@ export function distanceToBoxCenter(o: Obstacle, x: number, z: number): number {
   return Math.hypot(dx, dz);
 }
 
-function clampToBounds(x: number, z: number): Point {
+function clampToBounds(x: number, z: number, layout:Obstacle[]): Point {
+  if((x>BOUNDS.maxX || x<BOUNDS.minX) && layout.includes(stairWalls[0])){
+    const extra=zone(x);
+    for(const f of flights){
+      const along=(x-f.x)*f.dir;
+      if(along>=0 && along<=RUN && Math.abs(z-f.z)>1.6){
+        // Fuera del vano, volver al lado transitable y no al centro del muro.
+        const clearance=PLAYER_RADIUS+.16;
+        x=f.x+f.dir*(along<RUN/2?-clearance:RUN+clearance);
+        break;
+      }
+    }
+    const min=extra===BIO?BIO_Z+DRAIN_END+.5:extra?-23.5:BOUNDS.minZ;
+    const max=extra===BIO?BIO_Z+7.5:extra?7.5:BOUNDS.maxZ;
+    return {x:Math.max(BIO-11.5,Math.min(ROOF+11.5,x)),z:Math.max(min,Math.min(max,z))};
+  }
   return {
     x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),
     z: Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, z)),
@@ -518,7 +551,7 @@ function clampToBounds(x: number, z: number): Point {
 }
 
 export function resolveMove(x: number, z: number, ignoreVault: boolean, layout = OBSTACLES): Point {
-  let { x: px, z: pz } = clampToBounds(x, z);
+  let { x: px, z: pz } = clampToBounds(x, z, layout);
   for (let pass = 0; pass < 3; pass += 1) {
     for (const o of layout) {
       if (ignoreVault && o.vault) continue;
@@ -547,7 +580,7 @@ export function resolveMove(x: number, z: number, ignoreVault: boolean, layout =
         else pz = o.z + hd + PLAYER_RADIUS;
       }
     }
-    const clamped = clampToBounds(px, pz);
+    const clamped = clampToBounds(px, pz, layout);
     px = clamped.x;
     pz = clamped.z;
   }

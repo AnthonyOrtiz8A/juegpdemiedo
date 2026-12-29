@@ -9,14 +9,14 @@ export class Duel {
   readonly human=side();
   readonly beast=side();
   escaped?:boolean;
-  constructor(public start:number,readonly target:string,readonly monster:string){}
+  constructor(public start:number,readonly target:string,readonly monster:string,readonly doubled=false){}
   participant(id:string){
     return id===this.target?this.human:id===this.monster?this.beast:undefined;
   }
   view(id:string,now:number):DuelView|undefined {
     const p=this.participant(id);
     if(!p)return;
-    return {id:this.id,elapsed:now-this.start,hits:p.hits,mine:p.score,
+    return {id:this.id,doubled:this.doubled || undefined,elapsed:now-this.start,hits:p.hits,mine:p.score,
       rival:(p===this.human?this.beast:this.human).score,escaped:this.escaped};
   }
   press(id:string,beat:number,now:number){
@@ -27,7 +27,8 @@ export class Duel {
     const offset=now-this.start-p.rtt-beatTime(beat);
     if(offset < -600 || offset>WINDOW)return;
     const error=Math.abs(offset);
-    const points=error<=WINDOW ? 100-Math.round(error*80/WINDOW) : 0;
+    const base=error<=WINDOW ? 100-Math.round(error*80/WINDOW) : 0;
+    const points=base*(this.doubled && p===this.human ? 2 : 1);
     p.hits[beat]=points;
     p.score+=points;
   }

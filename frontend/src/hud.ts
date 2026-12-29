@@ -1,5 +1,7 @@
+import { REVIEW_CODE } from "../../shared/room";
 import { GATE_HITS, GATE_HIT_MS } from "../../shared/intro";
-import { DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, LOCKS, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
+import { airParts, cargoParts, pumpParts, humidTunnel, BIO_Z, colors, flights, stairAt, zone, floorNames, BIO, PSY, ROOF, PAD, DRAIN, documents } from "../../shared/expansion";
+import { ADRENALINE, DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, doorKey, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
 import { $, drawIcons, isTouch, shell } from "./dom";
 import { getScene } from "./runtime";
 import { items, itemOrder, ownedItems, itemAction } from "./inventory";
@@ -43,6 +45,11 @@ export function showFear(message: string): void {
   }, SCARE_MS);
 }
 
+export function updateJoinButton(): void {
+  const local = $<HTMLInputElement>("#room-code").value === REVIEW_CODE;
+  $<HTMLButtonElement>("#join-room").disabled = !!state.room || (!state.connected && !local);
+}
+
 export function updateConnection(isConnected: boolean): void {
   state.connected = isConnected;
   shell.classList.toggle("reconnecting", !isConnected && !!state.room);
@@ -50,7 +57,7 @@ export function updateConnection(isConnected: boolean): void {
   document.querySelector(".connection")?.classList.toggle("offline", !isConnected);
   $<HTMLButtonElement>("#solo").disabled = !isConnected || state.room !== null;
   $<HTMLButtonElement>("#create-room").disabled = !isConnected || state.room !== null;
-  $<HTMLButtonElement>("#join-room").disabled = !isConnected || state.room !== null;
+  updateJoinButton();
 }
 
 export function setPauseOverlay(paused: boolean): void {
@@ -58,7 +65,7 @@ export function setPauseOverlay(paused: boolean): void {
   if (!paused) return;
   const practice = state.room?.practice;
   setText($("#pause-title"), practice ? "EN PAUSA" : "MENÚ DE PARTIDA");
-  setText($("#pause-note"), practice ? "Práctica · " + PRACTICE_LEVELS[practice].label + " · El tiempo se ha detenido." : "La partida en línea sigue en curso.");
+  setText($("#pause-note"), practice ? "Práctica · " + PRACTICE_LEVELS[practice].label + " · El tiempo se ha detenido." : (state.room?.botDifficulty?"Todos contra el bot · "+PRACTICE_LEVELS[state.room.botDifficulty].label+" · ":"")+"La partida en línea sigue en curso.");
   setText($("#pause-tip"), state.me?.role==="monster"
     ? "Sigue las pisadas. Si una linterna te paraliza, usa el apagón para liberarte."
     : "Mantén la linterna apuntada al celador para detenerlo. Revisa el diario (J) para encontrar los informes y activar el generador.");
@@ -87,6 +94,8 @@ export function updateSignal(){
 }
 
 function floorLabel(x:number){
+  if(stairAt(x))return "Escaleras";
+  if(zone(x))return floorNames[zone(x)];
   return x>=LANDING?"P2":x<=LAB.landing?"Lab −2":x<WEST_EDGE?"Sótano":"P1";
 }
 
@@ -146,7 +155,7 @@ export function pointToSignal(now: number): void {
   const floor=floorLabel(x)===floorLabel(pos.x)?"":" · "+floorLabel(x);
   const name=sender===me?"Tú":sender.name;
   const label=signal.kind==="help"?"Ayuda":signal.kind==="meet"?"Reunión":PICKUP_LABELS[signal.kind];
-  const meters=Math.round(Math.hypot(dx,dz));
+  const meters=zone(x)===zone(pos.x)?Math.round(Math.hypot(dx,dz)):0;
   if (marker.hidden) marker.hidden=false;
   marker.classList.toggle("help",help);
   const arrow = $("#team-signal svg");
@@ -174,6 +183,7 @@ export function renderLobby(next: RoomView, localId: string | undefined): void {
   $("#lobby-panel").hidden = false;
   $("#game-hud").hidden = true;
   $("#lobby-code").textContent = next.code;
+  setText($("#lobby-mode"),next.mode==="extended"?"Con extensiones · "+documents(next.players.length)+" informes · 3 salidas":"Original · 2 informes");
   $("#lobby-list").innerHTML = next.players.map((player, index) => `
     <div class="lobby-person"><span class="person-index">${String(index+1).padStart(2,"0")}</span><b>${safeText(player.name)}</b><span class="ready-mark">${player.id === next.hostId ? "ANFITRIÓN" : "CONECTADO"}</span></div>
   `).join("");
@@ -182,14 +192,16 @@ export function renderLobby(next: RoomView, localId: string | undefined): void {
   const canChoose = isHost && next.players.length > 1;
   $("#monster-choice").hidden = !canChoose;
   const selected = select.value;
-  select.replaceChildren(new Option("Aleatorio", ""));
+  select.replaceChildren(new Option("Aleatorio", ""),new Option("Todos contra el bot","bot"));
   if (canChoose) {
     next.players.forEach((p,i) => select.add(new Option(
       String(i+1).padStart(2,"0")+" · "+p.name+(p.id===localId ? " (tú)" : ""), p.id
     )));
-    if (selected && next.players.some(p => p.id === selected)) select.value = selected;
+    if (selected==="bot" || next.players.some(p => p.id === selected)) select.value = selected;
     else if (selected) showToast("El jugador elegido salió. Se activó el sorteo.");
   }
+  select.onchange=()=>{ $("#bot-choice").hidden=!canChoose || select.value!=="bot"; };
+  $("#bot-choice").hidden=!canChoose || select.value!=="bot";
   $<HTMLButtonElement>("#start-game").disabled = !isHost;
   setText($("#start-game span"), next.players.length === 1 ? "PRACTICAR SOLO" : "EMPEZAR PARTIDA");
   setText($("#waiting-note"), next.players.length < 2 ? "Practica contra el celador o espera a tus amigos." : isHost ? `${next.players.length} jugadores en sala.` : "Esperando a que el anfitrión empiece.");
@@ -253,10 +265,15 @@ export function updateStatus(me: PlayerView, room: RoomView): void {
   else if (me.role === "monster" && room.monsterDashing) status = "ENCARRE ACTIVO · CORRES EN CUATRO PATAS";
   else if (me.role === "monster" && room.flashlightJammed) status = room.flashlightFlicker ? "APAGÓN · LAS LINTERNAS PARPADEAN" : "APAGÓN ACTIVO · LINTERNAS APAGADAS";
   else if (room.flashlightFlicker) status = "INTERFERENCIA · LA LINTERNA PARPADEA";
+  else if (room.extra && !room.flashlightJammed && humidTunnel(state.pos) && state.flashlightOn && me.role==="survivor" && me.battery>0) status = "HUMEDAD · LINTERNA INESTABLE";
   else if (room.flashlightDisabled) status = "INTERFERENCIA · TU LINTERNA SE APAGÓ";
   else if (me.role === "survivor" && me.battery <= 0) status = "SIN CARGA · BUSCA UNA BATERÍA";
   else if (me.role === "survivor" && room.monsterStunned && !me.hidden) status = "CELADOR INMOVILIZADO";
   else if (me.role === "survivor" && me.battery <= 15) status = "BATERÍA BAJA";
+  if (room.adrenalineIn) {
+    const hint=room.rescueId ? (isTouch?"ACÉRCATE Y TOCA EMPUJAR":"ACÉRCATE Y PULSA E") : "RESISTENCIA ∞";
+    status="ADRENALINA "+Math.ceil(room.adrenalineIn/1000)+" s · "+hint;
+  }
   const statusLine = $("#status-line");
   statusLine.hidden = status === "";
   setText(statusLine, isTouch ? status.replace("E PARA SALIR", "TOCA LA MANO PARA SALIR").replace("E PARA DEJAR", "TOCA LA MANO PARA DEJAR").replace("BOTIQUÍN (H)", "ELIGE BOTIQUÍN Y TOCA CURARTE") : status);
@@ -325,14 +342,15 @@ export function updateInventory(me: PlayerView, room: RoomView, friend: boolean)
     const pressed = String(id === selected);
     if (slot.getAttribute("aria-pressed") !== pressed) slot.setAttribute("aria-pressed", pressed);
     setText($("#slot-" + id + " kbd"), String(index + 1));
-    const count = id === "flare" ? me.flares : id === "medkit" ? me.medkits : 0;
+    const count = id === "adrenaline" ? me.doses : id === "flare" ? me.flares : id === "medkit" ? me.medkits : 0;
     setText($("#slot-" + id + " b"), count ? "×" + count : "");
   }
   $("#slot-flashlight").classList.toggle("lit", state.flashlightOn && me.battery > 0 && !room.flashlightDisabled && !me.hidden && !me.activity);
   const action = itemAction(selected, me, state.flashlightOn, room.flashlightDisabled, friend);
   const free = !me.activity && !me.caught && !me.respawning && !me.carriedBy && (!me.hidden || selected === "tablet") &&
     !state.tabletOpen && !state.paused && !state.vault;
-  control("use", free && action.enabled, selected === "flare" ? room.flareReadyIn : 0, 4000, action.name);
+  const cooldown = selected === "adrenaline" ? room.adrenalineIn ?? 0 : selected === "flare" ? room.flareReadyIn : 0;
+  control("use", free && action.enabled, cooldown, selected==="adrenaline" ? ADRENALINE.duration : 4000, action.name);
   const title = items[selected].name + " · " + action.name;
   if ($("#use-button").title !== title) $("#use-button").title = title;
   // Un herido puede optar por entregar su botiquín en vez de usarlo.
@@ -348,7 +366,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
   const free = active && !me.hidden && !state.vault;
   const ready = free && !(monster && room.monsterStunned);
   const doorId=target?.kind==="door" ? target.obstacle?.id : undefined;
-  const card=doorId && LOCKS[doorId];
+  const card=doorId && doorKey(doorId,!!room.extra);
   const unavailable=(!!doorId && !monster && room.blocked.includes(doorId)) ||
     (!!card && !room.cards.includes(card));
   const usable = !unavailable && active && !!target?.reachable && target.action==="E" && (!monster || !room.monsterStunned);
@@ -356,10 +374,11 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
   control("interact",usable,0,1,verb === "Esconderse" ? "Ocultar" : verb === "Registrar" ? "Revisar" : verb);
   control("sprint",ready && !me.exhausted && !me.injured,monster?room.monsterDashReadyIn:0,DASH_COOLDOWN,monster?"Impulso":"Correr");
   if (monster) {
-    control("rage",ready && room.shift.exitIn>=0 && !room.rageUsed,room.rageIn,8000);
+    const alert=room.shift.exitIn>=0 || !!(room.extra && (room.extra.heliIn>=0 || room.extra.done.includes("chains")));
+    control("rage",ready && alert && !room.rageUsed,room.rageIn,8000);
     const gate=room.gateHits!==undefined;
     setText($("#objective"),gate ? "ROMPE LA COMPUERTA · "+room.gateHits+"/"+GATE_HITS : room.rageIn ? "FURIA · "+Math.ceil(room.rageIn/1000)+" s" :
-      room.shift.exitIn>=0 && !room.rageUsed ? "FURIA DISPONIBLE" : "IMPIDE LA HUIDA");
+      alert && !room.rageUsed ? "FURIA DISPONIBLE" : "IMPIDE LA HUIDA");
     control("scare",ready && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,gate?GATE_HIT_MS:SCARE_COOLDOWN,gate?"Golpear":controlNames.scare);
     control("jam",free && !room.pushed && !room.flareActive,room.monsterJamReadyIn,JAM_COOLDOWN);
   } else {
@@ -383,14 +402,17 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
   const ward = wardAt(state.pos.x,state.pos.z);
   const level = state.pos.x<=LAB.landing?"−2  ·  LABORATORIO 02":state.pos.x<LAB.top?"ESCALERAS  ·  LABORATORIO":state.pos.x<WEST_EDGE?"−1  ·  SERVICIOS":ward ? roomName(ward).toUpperCase() : upstairs ? "02  ·  CIRUGÍA" :
     state.pos.x>BASE_EDGE ? "ESCALERAS" : "01  ·  URGENCIAS";
-  setText($("#level-name"),level);
+  const section=zone(state.pos.x);
+  setText($("#level-name"),floorNames[section] ?? (room.extra ? level.replace("02  ·  CIRUGÍA","+1 · CIRUGÍA").replace("01  ·  URGENCIAS","0 · URGENCIAS") : level));
   if (!monster) {
     const {panel} = room;
     const found = {...panel};
     for (const p of room.players) for (const k of PARTS) found[k] += p.parts[k];
     const own = PARTS.filter(k=>me.parts[k]).map(k=> k==="switch" ? "Switch ×"+me.parts[k] : k==="cable" ? "Cable" : "Palanca");
     const bag = $("#parts-held");
-    for(const key of room.cards) own.push(key==="blue"?"Azul":"Ámbar");
+    for(const key of room.cards) own.push(colors[key][0].toUpperCase()+colors[key].slice(1));
+    const cargo=cargoParts.filter(part=>room.extra?.carriers?.[part.id]===me.id);
+    if(cargo.length)own.push(cargo.length===1?cargo[0].name:"Equipo ×"+cargo.length);
     bag.hidden = !own.length;
     setText(bag, "Llevas " + own.join(" · "));
     const ready = room.shift.exitIn>=0;
@@ -402,6 +424,49 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
       if(bars[i].className!==color) bars[i].className=color;
     }
     const survivors=room.players.filter(p=>p.role==="survivor" && !p.caught);
+    const ex=room.extra;
+    if(ex){
+      const has=(key:string)=>ex.done.includes(key);
+      const notes=room.shift.notes;
+      const roof=section===ROOF, bio=section===BIO;
+      const destination=roof && ex.heliIn>=0 ? PAD : bio && has("sluice") ? DRAIN : ready ? EXIT_POINT :
+        ex.heliIn>=0 ? PAD : has("sluice") ? DRAIN : null;
+      const together=destination ? survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
+        Math.hypot(p.x-destination.x,p.z-destination.z)<EXIT_RADIUS).length : 0;
+      setText($("#objective"),destination ? (destination===PAD?"HELIPUERTO":destination===DRAIN?"TÚNEL":"URGENCIAS")+" · "+together+"/"+survivors.length :
+        "INFORMES "+notes.filter(Boolean).length+"/"+notes.length+" · PIEZAS "+total+"/5");
+      const gate=flights.find(f=>room.closed.includes(f.id) && Math.hypot(f.x-state.pos.x,f.z-state.pos.z)<3);
+      const installed=airParts.filter(p=>has(p.mount)).length;
+      const radioReady=installed===airParts.length;
+      const airHint= !radioReady ? "Central −3 · "+installed+"/4 instalados · Consulta el diario" :
+        !powered(panel)?"Restaura la electricidad en el sótano":
+        !room.cards.includes("white")?"Tarjeta blanca en el archivo de Psiquiatría":
+        !notes.every(Boolean)?"Busca los informes para la radio":"Sintoniza la radio al sur de Contención −3";
+      const carryingValve=pumpParts.some(p=>ex.carriers?.[p.id]===me.id);
+      const tunnelHint=has("sluice")?"Crucen la compuerta y reúnanse al fondo":
+        has("chains")?state.pos.z<BIO_Z-50?
+          (survivors.length===1?"Gira una válvula":"Giren ambas válvulas a la vez")+" · Mantén "+(isTouch?"la mano":"E")+" 8 s":
+          "Busca la compuerta al fondo del laberinto":
+        !has("cutters")?ex.safe?.every(Boolean)?"Abre la caja fuerte al oeste":"Combinación en Farmacia y Quirófano":
+        !pumpParts.every(p=>has(p.mount))?"Instala las válvulas al este · Consulta el diario":
+        !powered(panel)?"Restaura la electricidad en el sótano":
+        !has("pump")?"Apaga las bombas al este":ex.drainIn>0?"Espera a que baje el agua":"Corta las cadenas del desagüe";
+      const hint=gate ? ex.disabled===gate.id?"Reja bloqueada · "+Math.ceil(ex.repairIn/1000)+" s":"Falta tarjeta "+colors[gate.key] :
+        bio && state.pos.z<=BIO_Z-36 ? tunnelHint :
+        ex.heliIn>=0 ? roof?"Reúnanse en la H del helipuerto":section===PSY?"Sube a la azotea por la sala 202":"Helipuerto · sube por Psiquiatría":
+        roof ? airHint :
+        bio && state.pos.z<BIO_Z-17 && state.pos.x<BIO-5 ? has("fuel")?"Vuelve a la central al sur":"Busca gasolina al fondo del túnel":
+        bio && state.pos.z<BIO_Z-13 ? tunnelHint :
+        bio && carryingValve ? "Instala la válvula junto a las bombas al este":
+        bio && cargo.length ? "Instala tu equipo en la central al sur · "+installed+"/4":
+        bio ? !has("fuel")?"Gasolina en el túnel oeste · Desagüe al norte":airHint :
+        section===PSY ? !room.cards.includes("purple")?"Busca la tarjeta morada en las celdas":!has("vault")?"Abre el archivo del fondo a la derecha":!has("antenna-b")?"Busca la antena B en el archivo":!room.cards.includes("white")?"Tarjeta blanca en el archivo":airHint :
+        ready?"Salida en Urgencias · extremo norte":has("chains")?"Túnel abierto · baja por Laboratorio −2":
+        carryingValve?"Lleva la válvula a las bombas de Contención −3":radioReady?airHint:cargo.length?"Lleva tu equipo a la central de −3":
+        powered(panel) && notes.every(Boolean)?"Teclado en la salida de Urgencias":"Escaleras en Preoperatorio y Laboratorio −2";
+      setText($("#route-hint"),hint);
+      return;
+    }
     const atExit=ready ? survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
       Math.hypot(p.x-EXIT_POINT.x,p.z-EXIT_POINT.z)<EXIT_RADIUS).length : 0;
     setText($("#objective"), ready ? "EN LA SALIDA  "+atExit+"/"+survivors.length :

@@ -2,12 +2,12 @@ const playerFields = [
   "id","name","role","x","z","yaw","pitch","crouching","battery","medkits",
   "flares","hasTablet","look","stamina","exhausted","activity","injured",
   "caught","hidden","hideKind","carriedBy","carrying","sprint","parts",
-  "respawning","sliding","jump","lives","safe","flashlight"
+  "respawning","sliding","jump","lives","safe","flashlight","doses"
 ] as const;
 const pickupFields = ["id","kind","x","z","collected"] as const;
 
 // El orden forma parte del protocolo. Cambiar la versi?n si se modifica.
-export const snapshotVersion = "rows1";
+export const snapshotVersion = "rows2";
 export function packPlayer(player: Record<typeof playerFields[number], unknown>) {
   return playerFields.map(key => player[key]);
 }

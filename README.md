@@ -2,6 +2,10 @@
 
 Juego de terror cooperativo en primera persona para navegador. El frontend está en `frontend/`, el servidor multijugador en `backend/` y el mapa y las constantes compartidas en `shared/` (única fuente de verdad para ambos lados).
 
+## Todos contra el bot
+
+Crea una sala en Original o Con extensiones e invita al grupo. Cuando haya al menos dos personas, el anfitrión puede elegir **Todos contra el bot** en **Monstruo** y seleccionar Exploración, Normal o Pesadilla. Todos los jugadores serán supervivientes. El menú de pausa deja la partida en marcha. Si el anfitrión sale, otro jugador asume su lugar.
+
 ## Requisitos
 
 - Node.js 20 o posterior
@@ -14,7 +18,60 @@ Juego de terror cooperativo en primera persona para navegador. El frontend está
 3. Abre la dirección de Vite que aparece en la terminal, normalmente `http://localhost:5173`.
 4. Para practicar, elige la dificultad y pulsa **Jugar solo**. En **Exploración**, el celador camina más despacio y necesita acercarse para verte u oírte. En **Normal**, patrulla y sigue el último ruido. En **Pesadilla**, detecta a mayor distancia y reacciona antes.
 5. Para jugar con amigos, pulsa **Crear sala** y comparte el código. Los demás jugadores pueden abrir la dirección de red que Vite muestra en la terminal en otro dispositivo de la misma red. Permite los puertos `5173` y `3001` en el firewall si Windows lo solicita.
-6. Con dos o más personas, el anfitrión puede dejar **Monstruo** en **Aleatorio** o elegir un jugador antes de pulsar **Empezar partida**. La sala no tiene un cupo fijo. La capacidad práctica depende del servidor, la red y los dispositivos. La dificultad solo afecta a la práctica.
+6. Con dos o más personas, el anfitrión puede dejar **Monstruo** en **Aleatorio**, elegir **Todos contra el bot** o seleccionar un jugador antes de pulsar **Empezar partida**. La sala no tiene un cupo fijo. La capacidad práctica depende del servidor, la red y los dispositivos. La dificultad afecta al celador controlado por el juego.
+
+## Modo desarrollador
+
+Elige **Original** o **Con extensiones**, escribe **35699** en **Código de sala** y pulsa **Entrar**. El visor es local. No requiere nombre ni conexión al servidor de partidas. Cualquier persona con el código puede revisar el escenario, sin acceso a salas ni a sus datos.
+
+- Cambia de piso en el selector o abre **Plano y objetos** con **M**. Toca un punto del plano para ir allí. Busca en todas las plantas por nombre o identificador y elige un resultado para enfocar el objeto o ver desde una cámara.
+- Usa **WASD** o el joystick y arrastra para mirar. **Mayús** acelera. Los botones permiten variar la velocidad y la altura de la vista, encender la linterna (**F**), atravesar paredes (**N**) y abrir o cerrar accesos (**P**).
+- El celador se muestra en el laboratorio sin perseguirte. Con las puertas abiertas puedes revisar el generador completo, el helicóptero y el túnel drenado. **Redistribuir objetos** vuelve a sortear las ubicaciones locales con las reglas de la partida.
+- **Salir** vuelve al menú. Las posiciones y los cambios del visor se descartan.
+
+## Modos de partida
+
+Antes de pulsar **Crear sala** o **Jugar solo**, selecciona **Original** (predeterminado) o **Con extensiones**. Quien entra por código recibe el modo de la sala. Volver al vestíbulo conserva la elección y una partida nueva vuelve a sortear las tarjetas y los dígitos. Para cambiar de modo, sal de la sala y crea otra.
+
+En **Original** se mantienen las dos tarjetas, los dos informes y la salida de Urgencias con el teclado en el generador. Las instrucciones de la sección «Cómo escapar» describen ese modo.
+
+En **Con extensiones**, pulsa **J** o toca **Diario** para consultar las tres rutas. Los accesos y el progreso se comparten. Abrir una ruta deja disponibles las demás. Todos los supervivientes que sigan vivos deben reunirse en una misma salida.
+
+| Ruta | Requisitos | Punto de reunión |
+| --- | --- | --- |
+| Urgencias | Instalar palanca, cable y tres switches en el generador del sótano. Recoger los informes y teclear el código en la salida norte. | Salida de Urgencias después de 25 s |
+| Rescate aéreo | Montar las dos antenas y la radio en la central de Contención −3, llenar el depósito y reparar el generador. Sintonizar la radio de la central con los informes. Subir por la sala 202 hasta la azotea. | H del helipuerto después de 60 s |
+| Desagüe | Instalar dos válvulas, restaurar la electricidad y apagar las bombas. Abrir la caja fuerte, cortar las cadenas y atravesar el laberinto. | Tras la compuerta del desagüe en −3 |
+
+### Central de rescate
+
+Busca la antena A en Mantenimiento (amarilla) y la radio de rescate en Archivo (azul), en la planta baja. Sube por Preoperatorio al archivo secreto de Psiquiatría +2 (morada) para encontrar la antena B y la tarjeta blanca. Las radios de voz de Recepción siguen sirviendo para hablar entre jugadores.
+
+Baja por el laboratorio con la tarjeta roja y busca gasolina en el túnel de servicio al oeste de Contención −3. Puedes recorrerlo sin abrir las cadenas del desagüe. Cada jugador debe llevar lo que recogió a la central, al sur de esa planta, e instalarlo en el soporte correspondiente. El diario muestra quién lleva cada pieza. Si alguien queda eliminado o abandona la partida, sus piezas pasan a un superviviente.
+
+Restaura la electricidad en el sótano con la palanca, el cable y tres switches. Si el generador ya estaba reparado, conserva la corriente. Con la tarjeta blanca y todos los informes, vuelve a la radio instalada en −3 e introduce los dígitos en el orden indicado en RADIO, inverso al de Urgencias. El helicóptero tarda 60 s en llegar y espera al equipo en la H.
+
+### Desagüe de Contención
+
+1. Recoge la válvula A en Radiología (0) y la B en Laboratorio (−2). Lee las mitades de la combinación en Farmacia (0) y Quirófano (+1). El diario del equipo guarda las cifras y muestra quién lleva cada válvula.
+2. Restaura la electricidad del sótano. Baja por el Laboratorio con la tarjeta roja. Cada jugador instala la válvula que lleva junto al panel de bombas al este de Contención (−3). Al apagar las bombas empieza el drenaje de 40 segundos.
+3. Abre la caja fuerte al oeste de Contención con los cuatro dígitos en orden A → B. Puedes hacerlo mientras baja el agua. La cizalla queda disponible para el equipo.
+4. Corta las cadenas y busca la compuerta en el laberinto. La humedad hace parpadear las linternas dentro del desagüe.
+5. Dos supervivientes deben mantener **E** o el botón de la mano en válvulas distintas durante **8 segundos seguidos**. Si alguien suelta o se aleja, el contador vuelve a empezar. Si queda un solo superviviente basta con girar una válvula. Reúnanse tras la compuerta para escapar.
+
+### Informes y tarjetas
+
+El código usa dos dígitos por informe. Las salas de 1 a 3 participantes necesitan A y B, las de 4 a 6 añaden C y las de 7 en adelante también necesitan D. El teclado indica si se leen en orden directo o inverso. La cantidad queda fijada al empezar la partida.
+
+| Tarjeta | Acceso |
+| --- | --- |
+| Azul | Archivo de la planta baja, informe A y radio de rescate |
+| Amarilla | Mantenimiento, su escalera al sótano y antena A |
+| Roja | Laboratorio de Cirugía +1, informe B y escalera de Laboratorio −2 a Contención −3, informe D |
+| Morada | Archivo secreto de Psiquiatría +2, antena B, tarjeta blanca e informe C |
+| Blanca | Llamada de rescate en la central y escalera de Psiquiatría a la azotea +3 |
+
+Ambos bandos recorren las escaleras a pie. El celador puede pulsar **B** o **Sabotear** junto a una reja abierta para cerrarla durante 12 s si nadie está en el umbral. La habilidad se recarga en 40 s. Las alarmas avisan del lugar de evacuación y habilitan Furia.
 
 ## Ver una simulación de cuatro jugadores
 
@@ -35,8 +92,10 @@ Al finalizar verás la duración de la partida y el total de objetos recogidos, 
 - La barra inferior muestra tus objetos utilizables. El borde naranja marca el seleccionado y el punto verde indica que la linterna está encendida. Seleccionar otro objeto no apaga la luz.
 - En PC, usa la rueda o los números de la barra para elegir. Pulsa **R** o haz clic izquierdo con el ratón capturado para usar el objeto. Si tienes el cursor libre, puedes hacer clic en la casilla y después en el botón de acción.
 - En móvil, toca una casilla y después el botón naranja de la derecha. La linterna permite **Encender** o **Apagar**, la tableta abre **Cámaras** y la bengala permite **Arrojar**. Con un botiquín, toca **Curarte** si estás herido o apunta a un compañero cercano y toca **Dar**.
+- Hay cuatro autoinyectores de **adrenalina**. Recoge uno y selecciónalo en la barra para usarlo cuando te convenga. Durante 15 segundos ganas un 25 % de velocidad y la resistencia se mantiene llena. Las dosis no se acumulan mientras el efecto está activo.
+- Si te atrapan en tu última vida con adrenalina activa, tus aciertos valen el doble durante todo el forcejeo. Para salvar a otro jugador, usa una dosis y acércate a menos de 2,5 metros del celador sin obstáculos. Pulsa **E** o toca **Empujar** antes de que se decida el duelo. El celador retrocede hasta 3,2 metros y queda aturdido 1,5 segundos.
 - Los atajos directos siguen disponibles. Usa F para la linterna, Tab para la tableta, Q para la bengala, H para curarte y G para entregar un botiquín. La mano o la tecla E sirven para interactuar con el entorno y ayudar a otros jugadores.
-- Usa WASD para moverte, Shift para correr, C para agacharte, Espacio para saltar y Esc para pausar. En móvil, usa el joystick izquierdo, desliza para mirar y toca los botones de movimiento.
+- Usa WASD para moverte, Shift para correr, C para agacharte, Espacio para saltar y Esc para pausar. En móvil, usa el joystick izquierdo y desliza para mirar. Toca **Correr** o **Agachar** una vez para activar ese modo. Tócalo otra vez para desactivarlo o toca el otro para cambiar de modo. Al detenerte se cancela la carrera.
 - El botón de acción muestra qué ocurrirá. Los controles atenuados están inactivos y los segundos indican cuánto falta para recuperar cada poder. La bengala viaja hacia delante hasta cinco metros y se recarga en cuatro segundos si tienes otra.
 - En el teléfono es obligatorio jugar en horizontal. Al girarlo a vertical se bloquean los controles y la partida sigue en curso.
 - El botón de la esquina superior derecha activa pantalla completa.
@@ -98,7 +157,8 @@ Apunta a un herido y pulsa `E` para curarlo si tienes un botiquín. Si no tienes
 - Usa E o el botón de interacción mientras miras el objeto. Apunta a una cámara del techo para sabotearla como celador o repararla como superviviente. Los canales inutilizados muestran una línea roja. No necesitas tener la tableta para reparar una cámara.
 - Tras activar el generador, pulsa F o toca Furia como celador. Durante ocho segundos te mueves más rápido y derribas barricadas en menos de medio segundo. Solo se puede activar una vez. La linterna te paraliza igual durante la Furia.
 - Apunta a los muebles verdes con franja dorada junto a ciertas puertas. El botón Empujar los coloca frente a la entrada durante 14 segundos. Mantén libre el umbral. Desde dentro, apunta al mueble y usa **Retirar** para desbloquear la puerta. Después puedes abrirla. También hay pasos señalizados entre Control y Mantenimiento, Mantenimiento y Pediatría, Aislamiento y Morgue, Recepción y Triaje, Radiología y Urgencias, y Farmacia y Observación. El celador puede derribar la puerta antes de que termine el bloqueo.
-- Los supervivientes pueden correr unos seis segundos seguidos. La barra de resistencia y la respiración avisan del cansancio. Después de agotarla, camina hasta recuperar el 30 %.
+- En multijugador, el celador oye las carreras hasta 12 metros y la respiración de un superviviente agotado hasta 5,5 metros. En los escondites la respiración permanece en silencio.
+- Los supervivientes pueden correr unos 8,4 segundos seguidos. La barra de resistencia y la respiración avisan del cansancio. Después de agotarla, camina hasta recuperar el 30 %.
 - Sin vidas, puedes seguir a tus compañeros con las flechas o consultar las cámaras mientras siga la partida.
 - Los sonidos de golpes y equipos tienen dirección y se amortiguan tras las paredes.
 

@@ -4,6 +4,7 @@ export interface DuelView {
   id:number;
   elapsed:number;
   hits:number[];
+  doubled?:boolean;
   mine:number;
   rival:number;
   escaped?:boolean;

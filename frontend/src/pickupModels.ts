@@ -5,6 +5,7 @@ import type { PickupKind } from "../../shared/map";
 
 const graphite=0x26363c, steel=0x98aab1, white=0xeff8ec, rubber=0x101c23;
 export const accents:Record<PickupKind,number>={
+  black:0xff6060,fuse:0xffbd52,
   "report-a":0xffc34f, "report-b":0x61cfff, radio:0x84ffbe,
   adrenaline:0x45ffda, medkit:0xff554e, battery:0xaaf567, flare:0xff883e, tablet:0x85ffdf,
   yellow:0xffdf28,red:0xfa3737,purple:0xc583ff,white:0xfaffff,
@@ -42,7 +43,22 @@ function build(kind:PickupKind) {
     add(new T.CylinderGeometry(top,r,h,12),c,x,y,z);
   }
   let tilt=0;
-  if(kind==="report-a" || kind==="report-b"){
+  if(kind==="black"){
+    box(rubber,.55,.35,.036,0,0,0,.018);
+    for(const s of [-1,1]){
+      box(steel,.5,.036,.005,0,.117,s*.02);
+      box(accent,.08,.08,.005,-.15,-.04,s*.02,0,Math.PI/4);
+      for(let j=0;j<5;j++)box(white,.012,.066,.003,.045+j*.031,-.04,s*.02);
+    }
+  }else if(kind==="fuse"){
+    tube(white,.098,.33);
+    for(const s of [-1,1]){
+      tube(0xd49950,.112,.09,s*.18);
+      box(steel,.087,.098,.024,0,s*.26);
+    }
+    tube(accent,.103,.075);
+    tilt=-.43;
+  }else if(kind==="report-a" || kind==="report-b"){
     // Carpeta con pestaña, páginas y una etiqueta de color para cada informe.
     box(0xb78c54,.42,.51,.033,0,0,0,.012);
     box(accent,.18,.074,.024,-.106,.258,0,.008);

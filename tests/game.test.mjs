@@ -700,7 +700,7 @@ async function navigate(c,room,goal,layout){
   }
   const end=path.at(-1);
   // Al entrar en el radio de salida, el servidor termina la partida y detiene el movimiento.
-  await waitFor(()=>Math.hypot(me().x-end.x,me().z-end.z)<.08 || (goal===DRAIN && room().phase==="won"));
+  await waitFor(()=>Math.hypot(me().x-end.x,me().z-end.z)<.08 || (goal===DRAIN && room().phase==="won") || (goal===EXIT_POINT && room().extra?.core?.saved.includes(c.id)));
 }
 test("La adrenalina mantiene la resistencia y permite rescatar solo a corta distancia",{timeout:45000},async t=>{
   const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
@@ -1419,6 +1419,93 @@ test("Extensiones · la esclusa exige ocho segundos continuos y dos personas dis
   assert.ok(ex.done.includes("sluice"));
   assert.ok(!start("a",0));
   assert.equal(TURN_MS,8000);
+});
+
+test("Núcleo · solo o cooperativo, pausas, plazos y sacrificio en vano",async()=>{
+  const {Protocol}=await import("../backend/src/protocol.ts");
+  const {reactor}=await import("../shared/expansion.ts");
+  const layout=collisionLayout([],[],true);
+  for(const mode of ["solo","team","vain","fail"]){
+    const core=new Protocol(),p={...reactor,id:"op",name:"Ana"};
+    assert.equal(core.view(0,false),undefined);
+    for(const k of ["black","black","black","fuse","fuse"])core.collect(k);
+    const code=core.digits.join("");
+    assert.equal(code.length,6);
+    assert.equal(core.view(0,true).digits.join(""),"");
+    assert.ok(core.authorize(code,false,1));
+    assert.ok(core.authorize("wrong",true,1));
+    assert.equal(core.authorize(code,true,2000),"");
+    assert.equal(core.act("accept","",p,true,layout,mode==="solo"?1:3,3000),"");
+    assert.ok(core.act("accept","",p,true,layout,1,4000));
+    assert.ok(core.act("balance","",p,true,layout,1,4000));
+    assert.ok(core.act("balance","",{...p,id:"b"},true,layout,1,12000));
+    core.resume(9000);
+    assert.equal(core.end,mode==="solo"?72000:102000);
+    if(mode==="fail"){assert.equal(core.outcome(26000),"failed");continue;}
+    if(mode==="team")core.saved.add("b");
+    for(let now=22000;now<core.end;now+=10000){
+      assert.equal(core.outcome(now),undefined);
+      assert.equal(core.act("balance","",p,true,layout,1,now),"");
+    }
+    assert.equal(core.outcome(core.end),mode==="vain"?"vain":"success");
+  }
+});
+
+test("Núcleo · partida completa con evacuación y victoria del operador",{timeout:210000},async t=>{
+  const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false,
+    auth:{profile:crypto.getRandomValues(new Uint8Array(32)).reduce((s,n)=>s+n.toString(16).padStart(2,"0"),"")}}));
+  t.after(()=>clients.forEach(c=>c.disconnect()));
+  const [a,b,hunter]=clients;
+  let room;
+  const op=[],saved=[];
+  a.on("book:add",v=>op.push(...v));b.on("book:add",v=>saved.push(...v));
+  a.on("room:update",r=>room=r);
+  await Promise.all(clients.map(c=>once(c,"connect")));
+  const ack=(c,event,...args)=>c.timeout(3000).emitWithAck(event,...args);
+  const {code}=await ack(a,"room:create",{mode:"extended",name:"Ana"});
+  for(const c of [b,hunter])await ack(c,"room:join",{code});
+  await ack(a,"game:start",{monsterId:hunter.id});
+  await waitFor(()=>room?.phase==="playing");
+  assert.ok(!room.extra.core);
+  const go=(point,client=a)=>navigate(client,()=>room,point,collisionLayout(room.closed.filter(id=>{
+    const key=doorKey(id,true);
+    return !DOORS.some(d=>d.id===id) || (key && !room.cards.includes(key));
+  }),[],true));
+  const act=(kind,target="")=>ack(a,"action:shift",{kind,target});
+  for(const id of ["access-yellow","access-a","access-b","access-purple","access-white"]){
+    await go(room.pickups.find(p=>p.id===id));
+    assert.ok((await ack(a,"action:collect",id)).ok);
+  }
+  await go({x:PSY+2,z:-16});
+  assert.ok((await act("extension","vault")).ok);
+  for(const id of ["black-0","black-1","black-2","fuse-0","fuse-1","lever","switch-a","switch-b","switch-c","cable"]){
+    await go(room.pickups.find(p=>p.id===id));
+    assert.ok((await ack(a,"action:collect",id)).ok,id);
+  }
+  assert.ok(op.includes("secret:core") && saved.includes("secret:core"));
+  await go(PANEL);
+  for(let i=0;i<2;i++)assert.ok((await ack(a,"action:repair")).ok);
+  const key=room.extra.core.digits.join("");
+  assert.ok(!(await act("clearance",key)).ok);
+  await go(stations.find(d=>d.id==="clearance"));
+  assert.ok((await act("clearance",key)).ok);
+  await waitFor(()=>!room.closed.includes("seal"));
+  await go(stations.find(d=>d.id==="reactor"));
+  const win=once(a,"game:end");
+  assert.ok((await act("accept")).ok);
+  await waitFor(()=>room.extra.core.operator===a.id);
+  assert.ok(room.rageIn>85000);
+  await go(EXIT_POINT,b);
+  await waitFor(()=>room.extra.core.saved.includes(b.id));
+  while(room.phase==="playing"){
+    if(room.extra.core.drift<5000 && room.extra.core.remaining>1200)assert.ok((await act("balance")).ok);
+    await delay(400);
+  }
+  const [result]=await win;
+  assert.equal(result.phase,"won");
+  assert.equal(result.finale.operator,a.id);
+  assert.ok(op.includes("look:coat") && op.includes("badge:sacrifice"));
+  assert.ok(saved.includes("badge:memory"));
 });
 
 test("Extensiones · las tres rutas se recorren y permiten escapar", {timeout:190000},async t=>{

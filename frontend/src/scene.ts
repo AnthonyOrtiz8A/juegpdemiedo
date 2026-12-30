@@ -1,6 +1,6 @@
 import { accents, pickupModel } from "./pickupModels";
 import { ExtendedWing } from "./extendedWing";
-import { zone, BIO_Z, BIO, ROOF, PSY } from "../../shared/expansion";
+import { zone, CORE, BIO_Z, BIO, ROOF, PSY } from "../../shared/expansion";
 import { duelView } from "./duelScene";
 import { DECIDE_MS } from "../../shared/duel";
 import {WardEffects} from "./wardEffects";
@@ -1801,16 +1801,16 @@ export class HospitalScene {
       const area=zone(eye.x),tunnel=area===BIO && eye.z<BIO_Z-17.8;
       const gallery=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,33,38):0;
       const gateLight=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,48,51):0;
-      const base=area===PSY?.64:area===ROOF?.43:area===BIO?(tunnel?.005+gallery*.105+gateLight*.1:.39):.73-lower*.47;
+      const base=area===CORE?.61:area===PSY?.64:area===ROOF?.43:area===BIO?(tunnel?.005+gallery*.105+gateLight*.1:.39):.73-lower*.47;
       const fill=base*(.13+.87*power(eye.x,eye.z));
       const fog=this.scene.fog as THREE.FogExp2;
-      fog.color.setHex(area===ROOF?0x142339:tunnel?0x010203:area===PSY?0x241d15:0x172324);
+      fog.color.setHex(area===CORE?0x29120f:area===ROOF?0x142339:tunnel?0x010203:area===PSY?0x241d15:0x172324);
       fog.density=tunnel?.096-.025*gallery:area===BIO?.036:.017;
       for(const light of this.hallLights)light.intensity=THREE.MathUtils.damp(light.intensity,light.userData.strength*fill,9,dt);
       const lab=eye.x<LAB.top;
       this.emergency.color.setHex(alarm?0xff270d:lab?0x73efed:lower>.5?0xff9940:0xc2d0c2);
       if(area){
-        this.emergency.color.setHex(area===PSY?0xffb568:gallery?0x9ddae6:area===BIO?0x83ffc1:0xaacaff);
+        this.emergency.color.setHex(alarm?0xff3412:area===CORE?0xff754c:area===PSY?0xffb568:gallery?0x9ddae6:area===BIO?0x83ffc1:0xaacaff);
         this.emergency.position.set(eye.x,eye.y+1.52,eye.z-1.2);
       }
       else if(alarm)this.emergency.position.set(eye.x,eye.y+1.33,eye.z);

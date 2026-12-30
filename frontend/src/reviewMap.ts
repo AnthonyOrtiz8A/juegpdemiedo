@@ -1,4 +1,4 @@
-import { airParts, DRAIN_END, stationHeight, centralZ, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, flights, gates, stations } from "../../shared/expansion";
+import { airParts, DRAIN_END, stationHeight, centralZ, CORE, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, flights, gates, stations } from "../../shared/expansion";
 import {
   BASE_EDGE, BOUNDS, DOORS, DRAWERS, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
   PANEL, PICKUP_LABELS, RISE, SECURITY_CAMERAS, SERVICE_STAIRS, SPAWN_POINTS, STAIRS, WEST_EDGE,
@@ -15,7 +15,8 @@ export const levels = [
   {n:0,name:"Hospital",x:0,z:7,yaw:0,left:WEST_EDGE,right:BASE_EDGE,top:BOUNDS.minZ,bottom:BOUNDS.maxZ},
   {n:-1,name:"Sótano",x:-24,z:-18,yaw:.25,left:LAB.top,right:LOWER,top:BOUNDS.minZ,bottom:BOUNDS.maxZ},
   {n:-2,name:"Laboratorio",x:-43,z:LAB.z,yaw:Math.PI/2,left:BOUNDS.minX,right:LAB.landing,top:LAB.z-5,bottom:LAB.z+5},
-  {n:-3,name:"Contención",x:BIO,z:BIO_Z+5,yaw:0,left:BIO-12,right:BIO+12,top:BIO_Z+DRAIN_END,bottom:BIO_Z+8}
+  {n:-3,name:"Contención",x:BIO,z:BIO_Z+5,yaw:0,left:BIO-12,right:BIO+12,top:BIO_Z+DRAIN_END,bottom:BIO_Z+8},
+  {n:-4,name:"Núcleo",x:CORE,z:BIO_Z+3,yaw:0,left:CORE-12,right:CORE+12,top:BIO_Z-24,bottom:BIO_Z+8}
 ];
 export type Level=typeof levels[number];
 export type Marker = Point & {

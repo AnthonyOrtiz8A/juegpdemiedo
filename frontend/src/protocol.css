@@ -1,0 +1,21 @@
+#protocol{margin:auto;width:min(470px,92vw);max-height:92dvh;overflow:auto;touch-action:pan-y;color:#f9ece3;background:linear-gradient(120deg,#271715,#14191a);border:1px solid #975540;border-top:3px solid #ff7859;padding:20px;font:17px/1.34 var(--display)}
+#protocol::backdrop{background:#060909cb}
+#protocol small,#protocol output{display:block;color:#ff9569;font:13px var(--mono)}
+#protocol h2{margin:.35em 0;text-transform:uppercase}
+#transcript{padding-left:12px;border-left:2px solid #b7c8b9;color:#c5d8cb}
+#terms{color:#ffd8ab}
+#protocol form div{display:flex;justify-content:space-between;gap:10px;margin-top:12px}
+#protocol input{display:block;font:23px var(--mono);width:100%;padding:10px;letter-spacing:.23em;color:white;background:#100f0d;border:1px solid #a87968}
+#protocol button,#balance{padding:10px 15px;background:#212928;border:1px solid #a8b3aa;color:white;cursor:pointer;font:700 17px var(--display);touch-action:manipulation}
+#protocol [type=submit],#balance:enabled{background:#af3423;border-color:#ff845b}
+#balance{position:absolute;left:50%;top:35%;transform:translateX(-50%);pointer-events:auto;z-index:7}
+#balance:disabled{opacity:.86;pointer-events:none;font-size:14px}
+#red-alert{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 12vh #ff24004d}
+#red-alert.flashing{animation:siren 1.25s ease-in-out infinite alternate}
+@keyframes siren{from{opacity:.25}to{opacity:1}}
+#last-turn{position:fixed;inset:0;background:black;z-index:999;color:#fff5dc;text-align:center;display:grid;place-items:center}
+#last-turn canvas{width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+#last-turn article{position:relative;max-width:90vw;white-space:pre-line;font:clamp(16px,3vh,26px)/1.5 var(--display)}
+#last-turn strong{display:block;font-size:clamp(30px,8vh,78px);text-transform:uppercase;overflow-wrap:anywhere}
+#last-turn button{position:absolute;bottom:14px;right:16px;border:1px solid #bcab9d;background:#101619cc;color:white;padding:12px 20px;font:16px var(--display)}
+@media(max-height:480px){#protocol{font-size:15px;padding:12px 18px;width:min(575px,92vw)}#protocol p{margin:7px 0}#balance{top:36%;font-size:15px}#red-alert:not([hidden])~#warning{font-size:12px}}

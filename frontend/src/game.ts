@@ -9,7 +9,10 @@ import { impact } from "./actionMotion";
 import { createMeter } from "./meter";
 import {options} from "./preferences";
 import { syncShift, peek, shiftAction, showJournal } from "./shift";
-import { stations, colors, zone, radioRequirement, stationHeight } from "../../shared/expansion";
+import {showFinale} from "./finale";
+import type {GameEndEvent} from "./network";
+import { openProtocol } from "./protocol";
+import { CORE, stations, colors, zone, radioRequirement, stationHeight } from "../../shared/expansion";
 import { stationAt, ADRENALINE, nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
 import { soundStep, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
@@ -491,6 +494,8 @@ function updateInteractionTarget(touch=false) {
         if(ex && (!monster || room.gateHits===undefined)){
           if(!monster)for(const station of stations){
             const d=stationAt(station,ex);
+            if(d.id==="clearance" && (!ex.core?.digits.length || ex.core.unlocked))continue;
+            if(d.id==="reactor" && (!ex.core?.unlocked || ex.core.operator))continue;
             if(d.id.startsWith("wheel-") && (!ex.done.includes("chains") || ex.done.includes("sluice")))continue;
             const radio=d.id==="console" && ex.done.includes("console");
             if((ex.done.includes(d.id) && (!radio || ex.done.includes("call"))) || (d.slot!==undefined && d.slot>=room.shift.notes.length) ||
@@ -663,6 +668,12 @@ export function interact(): void {
     }
     if(target.rescueId) return net.rescue(target.rescueId);
     if(target.job?.kind==="extension"){
+      if(target.job.target==="reactor")return openProtocol(true);
+      if(target.job.target==="clearance"){
+        const c=room.extra?.core;
+        if(c?.digits.length!==3 || c.fuses<2 || !powered(room.panel))return hud.showToast("Necesitas 3 tarjetas negras, 2 fusibles y electricidad.");
+        return openProtocol(false);
+      }
       if(target.job.target==="cutters")return showJournal("safe");
       if(target.job.target==="console" && room.extra?.done.includes("console")){
         const reason=radioRequirement(room.extra.done,powered(room.panel),room.cards);
@@ -824,12 +835,12 @@ export function handleCreak(cue: { yaw: number; distance: number }): void {
 }
 
 let escapeStart=-Infinity;
-export function handleGameEnd(event: { phase: GamePhase; message: string; report: TurnReport }): void {
+export function handleGameEnd(event: GameEndEvent): void {
   setPaused(false);
   resetInput();
   closeTablet();
   $<HTMLDialogElement>("#options").close();
-  const escaped=event.phase==="won" && !zone(state.pos.x) && (state.room?.shift.exitIn??-1)>=0;
+  const escaped=!event.finale && event.phase==="won" && !zone(state.pos.x) && (state.room?.shift.exitIn??-1)>=0;
   shell.classList.toggle("escaped",escaped);
   escapeStart=escaped?performance.now():-Infinity;
   if(escaped){
@@ -838,6 +849,19 @@ export function handleGameEnd(event: { phase: GamePhase; message: string; report
     playEffect("shut");
   }
   hud.setEndScreen(event.phase, event.message, event.report);
+  const f=event.finale;
+  if(f){
+    for(const d of document.querySelectorAll<HTMLDialogElement>("dialog[open]"))d.close();
+    const operator=state.me?.id===f.operator;
+    const saved=f.saved.includes(state.me?.id??"");
+    const won=f.result==="success";
+    if(state.me?.role==="survivor"){
+      $("#end-result").textContent=won && (operator || saved)?"VICTORIA":"DERROTA";
+      $("#end-title").textContent=operator && won?"EL ÚLTIMO TURNO":won && saved?"A SALVO":f.result==="vain"?"EN VANO":"FIN DEL TURNO";
+      if(won && operator)$("#end-copy").textContent="Victoria por sacrificio. Desbloqueaste la bata del último turno en Ajustes.";
+    }else $("#end-title").textContent=f.result==="failed"?"PROTOCOLO FALLIDO":"NÚCLEO DESTRUIDO";
+    showFinale(f);
+  }
   releasePointerLock();
 }
 
@@ -899,7 +923,7 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
   const dirZ = -Math.cos(state.yaw) * f - Math.sin(state.yaw) * s;
   const oldX = state.pos.x, oldZ = state.pos.z;
   const next = resolveMove(state.pos.x + dirX * speed * dt, state.pos.z + dirZ * speed * dt, false, layout);
-  state.pos.x = next.x;
+  state.pos.x = room.extra?.core?.operator===me.id?Math.min(CORE+11.5,next.x):next.x;
   state.pos.z = next.z;
   return { sprint, moving: Math.hypot(next.x-oldX,next.z-oldZ) > .0001 };
 }

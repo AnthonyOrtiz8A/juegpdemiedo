@@ -126,7 +126,7 @@ export function initInput(actions: InputActions): void {
       }
       return;
     }
-    if ($("#pack").hasAttribute("open") || $("#journal").hasAttribute("open") || !state.connected || $<HTMLDialogElement>("#options").open || document.activeElement instanceof HTMLInputElement) return;
+    if ($("#protocol").hasAttribute("open") || $("#pack").hasAttribute("open") || $("#journal").hasAttribute("open") || !state.connected || $<HTMLDialogElement>("#options").open || document.activeElement instanceof HTMLInputElement) return;
     if (state.me?.caught && state.room?.phase==="playing" && !state.tabletOpen && !state.paused) {
       if(event.code==="ArrowLeft") $("#watch-prev").click();
       if(event.code==="ArrowRight") $("#watch-next").click();

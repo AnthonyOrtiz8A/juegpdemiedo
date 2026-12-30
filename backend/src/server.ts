@@ -2,7 +2,7 @@ import { connectBook,record } from "./book.js";
 import type { EscapeRoute } from "../../shared/book.js";
 import { REVIEW_CODE, type OpenRoom } from "../../shared/room.js";
 import { Expansion } from "./expansion.js";
-import { cargoParts, humidityOut, colors, documents, gates, PAD, DRAIN, stations, flights, type Mode } from "../../shared/expansion.js";
+import { CORE, cargoParts, humidityOut, colors, documents, gates, PAD, DRAIN, stations, flights, type Mode } from "../../shared/expansion.js";
 import { Duel } from "./duel.js";
 import { DUEL_MS, DECIDE_MS } from "../../shared/duel.js";
 import { PracticeHunter } from "./practice.js";
@@ -451,7 +451,47 @@ function resetRoom(room: Room): void {
   sendRoomState(room);
 }
 
-function endGame(room: Room, phase: "won" | "lost", message: string,route?:EscapeRoute): void {
+function finishProtocol(room:Room,result:"success"|"vain"|"failed"){
+  const core=room.extra!.core;
+  const op=room.players.get(core.operator);
+  if(result!=="failed"){
+    record(op,"badge:stable");
+    if(result==="vain")record(op,"badge:vain");
+    else{
+      record(op,"exit:core","look:coat",core.solo?"badge:alone":"badge:sacrifice");
+      for(const id of core.saved)record(room.players.get(id),"exit:core","badge:memory","badge:escape");
+    }
+  }else record(findMonster(room),"badge:failed","secret:core");
+  endGame(room,result==="success"?"won":"lost",
+    result==="failed"?"Protocolo fallido. El celador sigue libre.":result==="vain"?
+    "Sacrificio en vano. Nadie llegó a la salida.":
+    core.solo?"El último turno. Has detenido al celador.":core.name+" salvó a "+core.saved.size+(core.saved.size===1?" superviviente.":" supervivientes."),
+    undefined,{operator:core.operator,name:core.name,result,solo:core.solo,saved:[...core.saved]});
+}
+
+function updateProtocol(room:Room,now:number){
+  const core=room.extra!.core;
+  const op=room.players.get(core.operator);
+  const outcome=core.outcome(now);
+  if(!op || op.caught || op.respawnAt || outcome){
+    finishProtocol(room,!op || op.caught || op.respawnAt?"failed":outcome!);
+    return true;
+  }
+  for(const p of survivorsList(room)){
+    if(p===op || p.caught || p.respawnAt || p.hidden || p.carriedBy || room.duel?.participant(p.id) || pendingLeave.has(p.id))continue;
+    if(Math.hypot(p.x-EXIT_POINT.x,p.z-EXIT_POINT.z)>=EXIT_RADIUS)continue;
+    // Los evacuados pasan al modo espectador, fuera del alcance del celador.
+    if(p.carrying)releaseCarry(room,p,true);
+    core.saved.add(p.id);
+    p.caught=true;
+    p.work=null;
+    p.flashlight=false;
+    io.to(room.code).emit("equipment:notice",p.name+" llegó a Urgencias.");
+  }
+  return false;
+}
+
+function endGame(room: Room, phase: "won" | "lost", message: string,route?:EscapeRoute,finale?:{name:string;operator:string;solo:boolean;result:string;saved:string[]}): void {
   if(route)for(const p of survivorsList(room)){
     if(!p.caught && !p.respawnAt && !pendingLeave.has(p.id))record(p,"exit:"+route,"badge:escape");
   }
@@ -469,7 +509,7 @@ function endGame(room: Room, phase: "won" | "lost", message: string,route?:Escap
   room.jamPhase = "normal";
   room.dashUntil = 0;
   room.report.seconds = Math.max(0, Math.floor((Date.now() - room.startedAt) / 1000));
-  io.to(room.code).emit("game:end", { phase, message, report: room.report });
+  io.to(room.code).emit("game:end", { phase, message, report: room.report, finale });
   sendRoomState(room);
 }
 
@@ -642,6 +682,7 @@ function scarePlayer(room:Room,target:Player,now:number){
 
   sendRoomState(room);
 
+  if(room.extra?.core.operator===target.id)return finishProtocol(room,"failed");
   if (survivorsList(room).every((item) => item.caught)) {
     endGame(room, "lost", "El hospital se quedó sin supervivientes con vida.");
   }
@@ -1040,6 +1081,10 @@ function gameTick(): void {
       }
     }
 
+    if(room.extra?.core.operator){
+      if(!updateProtocol(room,now))sendRoomState(room,false);
+      continue;
+    }
     if(room.extra && !room.duel && !survivors.some(p=>p.respawnAt) && stillAlive.length){
       const together=(point:{x:number;z:number})=>stillAlive.every(p=>Math.hypot(p.x-point.x,p.z-point.z)<EXIT_RADIUS);
       if(room.extra.heliAt && now>=room.extra.heliAt && together(PAD)){
@@ -1084,6 +1129,7 @@ function handleLeave(socketId: string): void {
       endGame(room, "won", "El monstruo abandonó la partida. Los supervivientes ganan.");
       return;
     }
+    if(room.extra?.core.operator===socketId)return finishProtocol(room,"failed");
     if (survivors.length === 0) {
       endGame(room, "lost", "Todos los supervivientes se fueron.");
       return;
@@ -1127,7 +1173,7 @@ io.on("connection", (socket) => {
   socket.on("profile:set",(look:number)=>{
     const room=roomOfPlayer.get(socket.id);
     const p=room?.players.get(socket.id);
-    if(!room || !p || !Number.isInteger(look) || look<0 || look>=5) return;
+    if(!room || !p || !Number.isInteger(look) || look<0 || look>=6) return;
     p.look=look;
     sendRoomState(room);
   });
@@ -1316,7 +1362,8 @@ io.on("connection", (socket) => {
     const baseMax = player.carrying ? MAX_SPEED * CARRY_SPEED_FACTOR : player.role === "monster" && now < room.dashUntil ? MAX_DASH_SPEED : MAX_SPEED;
     const limit = (now < player.vaultUntil ? MAX_VAULT_SPEED : baseMax) * dt + 0.8;
     const frozen = player.role === "monster" && room.monsterStunned && moved > 0.0001;
-    if (moved > limit || frozen || (moved > .25 && !hasLineOfSight(player.x, player.z, x, z, undefined, room.layout))) {
+    const sealed=room.extra?.core.operator===player.id && x>CORE+11.5;
+    if (sealed || moved > limit || frozen || (moved > .25 && !hasLineOfSight(player.x, player.z, x, z, undefined, room.layout))) {
       socket.emit("player:snap", { x: player.x, z: player.z });
       return;
     }
@@ -1365,6 +1412,28 @@ io.on("connection", (socket) => {
     const near=(d:{x:number,z:number},r=2.25)=>Math.hypot(p.x-d.x,p.z-d.z)<=r && hasLineOfSight(p.x,p.z,d.x,d.z,undefined,room.layout);
     const {kind,target}=data;
     let message="";
+    if(kind==="clearance" || kind==="accept" || kind==="balance"){
+      const ex=room.extra;
+      if(!ex || p.role!=="survivor" || p.usingTablet)return ack?.({ok:false});
+      const living=survivorsList(room).filter(v=>!v.caught).length;
+      const error=ex.core.act(kind,target,p,powered(room.panel),room.layout,living,now);
+      if(error)return ack?.({ok:false,message:error});
+      if(kind==="clearance"){
+        room.closed=room.closed.filter(id=>id!=="seal");
+        room.layout=collisionLayout(room.closed,[...room.blocks.keys()],true);
+        io.to(room.code).emit("equipment:notice","Sector −4 abierto · Baja por el oeste de Contención.");
+      }
+      if(kind==="accept"){
+        room.rageUsed=true;
+        room.rageUntil=ex.core.end;
+        room.shift.radio=true;
+        room.shift.exitAt=now;
+        room.hunter?.hear(p);
+        io.to(room.code).emit("escape:alarm",p.name+" activó el protocolo. Evacúen por Urgencias.");
+      }
+      sendRoomState(room);
+      return ack?.({ok:true});
+    }
     if((kind==="extension" || kind==="dispatch" || kind==="safe") && room.extra){
       const action=kind==="dispatch"?"call":kind==="safe"?"cutters":target;
       if(p.role==="monster" && (room.monsterStunned || room.gateHits!==undefined))return ack?.({ok:false});
@@ -1494,10 +1563,17 @@ io.on("connection", (socket) => {
     best.collected = true;
     room.report.collected++;
     const kind=best.kind;
+    if(room.extra && (kind==="black" || kind==="fuse")){
+      room.extra.core.collect(kind);
+      if(kind==="black" && room.extra.core.digits.length===1){
+        for(const human of survivorsList(room))record(human,"secret:core");
+        io.to(room.code).emit("equipment:notice","Ruta descubierta · El último turno. Abre el diario.");
+      }
+    }
     const report=kind==="report-a" || kind==="report-b";
     if(report)room.shift.collectReport(kind);
     if(best.kind==="radio")room.shift.radio=true;
-    record(player,(colors[best.kind] || best.kind==="battery" || best.kind==="radio" || report?"item:":"found:")+best.kind);
+    record(player,(kind==="black" || kind==="fuse" || colors[best.kind] || best.kind==="battery" || best.kind==="radio" || report?"item:":"found:")+best.kind);
     if (colors[best.kind]){
       room.cards.push(best.kind);
       const access=flights.find(f=>f.key===best.kind);
@@ -1612,7 +1688,7 @@ io.on("connection", (socket) => {
     const { room, player: carrier } = ctx;
     if (carrier.role !== "survivor" || carrier.injured || carrier.caught || carrier.hidden || carrier.carrying || carrier.carriedBy) return acknowledge?.({ ok: false, message: "No puedes cargar a nadie ahora mismo." });
     const target = room.players.get(String(payload?.targetId ?? ""));
-    if (!target || room.duel?.participant(target.id) || target.id === carrier.id || target.role !== "survivor" || !target.injured || target.caught || target.hidden || target.work || target.carriedBy || target.carrying) return acknowledge?.({ ok: false, message: "Ese jugador no puede ser cargado." });
+    if (!target || room.duel?.participant(target.id) || room.extra?.core.operator===target.id || target.id === carrier.id || target.role !== "survivor" || !target.injured || target.caught || target.hidden || target.work || target.carriedBy || target.carrying) return acknowledge?.({ ok: false, message: "Ese jugador no puede ser cargado." });
     if (!hasLineOfSight(carrier.x, carrier.z, target.x, target.z, undefined, room.layout) || Math.hypot(carrier.x - target.x, carrier.z - target.z) > 2.4) return acknowledge?.({ ok: false, message: "Acércate al jugador herido." });
     carrier.carrying = target.id;
     target.carriedBy = carrier.id;

@@ -24,7 +24,7 @@ export const APP_MARKUP = `
       <label>Mostrar FPS y ping<input id="show-metrics" type="checkbox"></label>
       <fieldset><legend>Tu superviviente</legend>
         <div class="uniforms">
-          ${["Verde","Azul","Óxido","Oliva","Violeta"].map((name,i)=>`<button type="button" aria-pressed="false"><i data-lucide="shirt"></i>${name}</button>`).join("")}
+          ${["Verde","Azul","Óxido","Oliva","Violeta","Bata del último turno"].map((name,i)=>`<button type="button" aria-pressed="false"><i data-lucide="shirt"></i>${name}</button>`).join("")}
         </div>
       </fieldset>
       <button class="action-button action-primary full-width">LISTO</button>

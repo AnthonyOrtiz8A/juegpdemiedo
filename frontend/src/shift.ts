@@ -1,3 +1,4 @@
+import { initProtocol,syncProtocol } from "./protocol";
 import { showPack, syncPack } from "./pack";
 import { flights, airParts, pumpParts, safeClues, BIO, BIO_Z, TURN_MS, colors, PAD, ROOF, zone } from "../../shared/expansion";
 import { routes } from "../../shared/book";
@@ -82,15 +83,22 @@ function refresh(){
   const routes=$("#routes");
   const ex=room.extra;
   routes.hidden=!ex || !!terminal;
-  for(const id of ["main","air","dark"]){
+  for(const id of ["main","air","dark","core"]){
     const row=$("#route-"+id);
-    row.hidden=!beast && routePicker().value!==(id==="dark"?"drain":id);
+    row.hidden=id==="core" && (beast || !ex?.core?.digits.length) || !beast && routePicker().value!==(id==="dark"?"drain":id);
     (row.previousElementSibling as HTMLElement).hidden=row.hidden;
   }
   if(ex){
     const done=(k:string)=>ex.done.includes(k)?"✓ ":"○ ";
-    setText($("#journal-guide"),beast?"Rastrear (Y) señala durante 5 s la dirección del humano más cercano. Junto a la reja de una escalera, pulsa B o toca Sabotear para cerrarla durante 12 s. Las alarmas indican dónde escapar.":"La ruta que elijas cambia tus misiones. Para escapar, todos los supervivientes deben reunirse en una misma salida.");
+    setText($("#journal-guide"),beast?"Rastrear (Y) señala durante 5 s la dirección del humano más cercano. Junto a la reja de una escalera, pulsa B o toca Sabotear para cerrarla durante 12 s. Las alarmas indican dónde escapar.":routePicker().value==="core"?"Las tarjetas y los fusibles son compartidos. Aceptar el sacrificio inicia la evacuación definitiva.":"La ruta que elijas cambia tus misiones. Para escapar, todos los supervivientes deben reunirse en una misma salida.");
     setText($("#route-main"),(powered(room.panel)?"✓ ":"○ ")+"Instala palanca, cable y tres switches en el sótano por Morgue o Mantenimiento. Recoge los informes que salgan de los cajones y busca los demás expedientes. Teclea los "+codeSize()+" dígitos en la salida norte y resiste 25 s.");
+    const c=ex.core;
+    if(c)setText($("#route-core"),[
+      "Tarjetas negras "+c.digits.length+"/3 · Autorización "+c.digits.join(" ")+" · Fusibles "+c.fuses+"/2",
+      (powered(room.panel) && room.cards.includes("red")?"✓ ":"○ ")+"Repara la electricidad y consigue la tarjeta roja.",
+      (c.unlocked?"✓ ":"○ ")+"Introduce las seis cifras en Laboratorio −2 y baja por el oeste de Contención −3.",
+      "Estabiliza el núcleo al recibir la señal. Si quedas solo resiste 60 s. En equipo tienes 90 s y al menos un compañero debe salir por Urgencias."
+    ].join("\n"));
     const parts=airParts.map(part=>{
       const owner=ex.carriers?.[part.id];
       const carrier=room.players.find(p=>p.id===owner)?.name;
@@ -159,6 +167,7 @@ function release(key:string){
 function releaseAll(){for(const k of held)release(k)}
 let lastUpdate=0;
 export function syncShift(){
+  syncProtocol();
   syncPack();
   const room=state.room,me=state.me;
   if(!room || !playing() || !me || me.caught || state.tabletOpen){
@@ -178,7 +187,7 @@ export function syncShift(){
     else refresh();
   }
   const now=performance.now();
-  tension(now,Math.max(0,Math.min(.16,(now-lastUpdate)/1000)),s.chase,s.exitIn>0);
+  tension(now,Math.max(0,Math.min(.16,(now-lastUpdate)/1000)),s.chase,s.exitIn>0 || !!room.extra?.core?.operator);
   if(room.extra && zone(state.pos.x)===ROOF)
     rotorSound(now,room.extra.heliIn,Math.hypot(state.pos.x-PAD.x,state.pos.z-PAD.z));
   lastUpdate=now;
@@ -197,7 +206,8 @@ export function syncShift(){
   const flight=room.extra?.heliIn??-1;
   const ex=room.extra;
   const atGate=ex && !monster && zone(state.pos.x)===BIO && state.pos.z<BIO_Z-50;
-  const status=atGate && ex.turnIn>=0?"MANTÉN · "+Math.ceil(ex.turnIn/1000)+" s":
+  const c=ex?.core;
+  const status=c?.operator?"AUTODESTRUCCIÓN · "+Math.ceil(c.remaining/1000)+" s · "+(monster?"FURIA":c.operator===me.id?"OPERADOR":"URGENCIAS"):atGate && ex.turnIn>=0?"MANTÉN · "+Math.ceil(ex.turnIn/1000)+" s":
     atGate && ex.turning?"FALTA GIRAR LA VÁLVULA "+(ex.turning===1?"B":"A"):
     !monster && ex && ex.drainIn>0 && zone(state.pos.x)===BIO?"DRENANDO · "+Math.ceil(ex.drainIn/1000)+" s":
     flight>0?"HELICÓPTERO · "+Math.ceil(flight/1000)+" s":s.exitIn>0?"EVACUACIÓN · "+Math.ceil(s.exitIn/1000)+" s":s.holding?"SIN RESPIRAR":
@@ -216,12 +226,13 @@ export function initShift(){
     <div id="journal-links"><select id="route-choice" aria-label="Ruta que quieres seguir">${Object.entries(routes).map(([id,label])=>'<option value="'+id+'">Ruta · '+label+'</option>').join("")}</select><button id="round-items">Objetos</button></div>
     <div id="reports">${[0,1,2,3].map(()=>"<div><span></span><b></b><small></small></div>").join("")}</div>
     <p id="journal-guide"></p>
-    <section id="routes" hidden><b>01 · Urgencias</b><p id="route-main"></p><b>02 · Helipuerto</b><p id="route-air"></p><b>03 · Desagüe</b><p id="route-dark"></p></section>
+    <section id="routes" hidden><b>01 · Urgencias</b><p id="route-main"></p><b>02 · Helipuerto</b><p id="route-air"></p><b>03 · Desagüe</b><p id="route-dark"></p><b>04 · El último turno</b><p id="route-core"></p></section>
     <p id="travel">Pasa agachado sobre el vidrio. Agáchate y salta hacia una camilla para deslizarte por debajo. En un escondite, mantén Aire (N) para contener la respiración.</p>
     <div id="keypad"><div><span id="relay-label">RELÉS</span> &nbsp; <b id="relay-order"></b><output id="digits"></output></div>
     ${"123456789←0".split("").concat("OK").map(k=>'<button>'+k+'</button>').join("")}</div>
     <div id="voice-guide"><p>Mantén V o Hablar para transmitir. Los jugadores cercanos, incluido el celador, pueden oírte. <span id="radio-info"></span></p><button id="enable-voice">Activar micrófono</button></div>
   </dialog>`);
+  initProtocol();
   bindAction($("#objective"),()=>{if(state.me?.role==="survivor")showJournal();});
   routePicker().onchange=()=>journal().close();
   initVoice();
@@ -235,7 +246,7 @@ export function initShift(){
   }
   window.addEventListener("blur",releaseAll);
   window.addEventListener("keydown",e=>{
-    if($("#pack").hasAttribute("open") || e.repeat || e.altKey || e.ctrlKey || e.metaKey || $("#options").hasAttribute("open"))return;
+    if($("#protocol").hasAttribute("open") || $("#pack").hasAttribute("open") || e.repeat || e.altKey || e.ctrlKey || e.metaKey || $("#options").hasAttribute("open"))return;
     if(journal().open){
       if(e.code==="KeyJ")journal().close();
       else if(terminal && !$("#keypad").hidden && (/^\d$/.test(e.key)||e.key==="Backspace"||e.key==="Enter")){

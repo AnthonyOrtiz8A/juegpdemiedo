@@ -88,6 +88,7 @@ export interface CaughtEvent {
 }
 
 export interface GameEndEvent {
+  finale?:{name:string;operator:string;solo:boolean;result:string;saved:string[]};
   report: TurnReport;
   phase: GamePhase;
   message: string;

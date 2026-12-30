@@ -147,6 +147,7 @@ const uniforms = [
   [0x914d42, 0x432e32, 0x784733, 0x191817],
   [0x788359, 0x343c32, 0xc4865e, 0x392d27],
   [0x705e80, 0x352f40, 0x935a3e, 0x201916],
+  [0xe4e2d3, 0x2d3c43, 0xc28f70, 0x251b17],
 ];
 
 export function survivor(variant: number, beamMaterial: THREE.Material) {
@@ -175,6 +176,13 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
     m.box(torso, pants, [side*.082,.492,-.135], [.021,.16,.017], [0,0,-side*.65]);
   }
   m.box(torso, ivory, [-.115,.315,-.165], [.079,.089,.009]);
+  if(variant===5){
+    m.shape(torso,shirt,[0,0,0],[[-.30,.25,.18],[-.06,.216,.16],[.045,.197,.149]]);
+    for(const side of [-1,1]){
+      m.box(torso,0xaeb9b8,[0,.19,side*.148],[.015,.40,.012]);
+      for(let i=0;i<9;i++)m.oval(torso,i%2?0x772d24:0x522320,[.097+.052*Math.cos(i*4),.44-i*.038,side*.136],[.02+i*.002,.033,.016]);
+    }
+  }
   m.box(torso, shirt, [-.115,.344,-.171], [.077,.017,.005]);
   m.box(torso, pants, [-.13,.31,-.171], [.027,.033,.005]);
   m.box(torso, steel, [-.094,.312,-.171], [.024,.009,.005]);

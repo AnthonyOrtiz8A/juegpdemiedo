@@ -54,13 +54,24 @@ Antes de pulsar **Crear sala** o **Jugar solo**, selecciona **Original** (predet
 
 En **Original** se mantienen las dos tarjetas, los dos informes y la salida de Urgencias con el teclado en el generador. Las instrucciones de la sección «Cómo escapar» describen ese modo.
 
-En **Con extensiones**, pulsa **J** o toca **Diario** para consultar las tres rutas. Los accesos y el progreso se comparten. Abrir una ruta deja disponibles las demás. Todos los supervivientes que sigan vivos deben reunirse en una misma salida.
+En **Con extensiones**, pulsa **J** o toca **Diario** para consultar las tres rutas iniciales. Los accesos y el progreso se comparten. Abrir una ruta deja disponibles las demás. Todos los supervivientes que sigan vivos deben reunirse en una misma salida.
 
 | Ruta | Requisitos | Punto de reunión |
 | --- | --- | --- |
 | Urgencias | Instalar palanca, cable y tres switches en el generador del sótano. Recoger los informes y teclear el código en la salida norte. | Salida de Urgencias después de 25 s |
 | Rescate aéreo | Montar las dos antenas y la radio en la central de Contención −3, llenar el depósito y reparar el generador. Sintonizar la radio de la central con los informes. Subir por la sala 202 hasta la azotea. | H del helipuerto después de 60 s |
 | Desagüe | Instalar dos válvulas, restaurar la electricidad y apagar las bombas. Abrir la caja fuerte, cortar las cadenas y atravesar el laberinto. | Tras la compuerta del desagüe en −3 |
+
+<details>
+<summary>Final secreto de Con extensiones · El último turno</summary>
+
+La primera tarjeta negra revela la ruta en el diario. Recoge las tres tarjetas y los dos fusibles industriales. Consigue la tarjeta roja para Contención y restaura el generador. Introduce los tres pares de cifras en orden de recogida en el terminal del Laboratorio −2. Baja por el oeste de Contención −3 hasta el núcleo de −4.
+
+Solo quien pulse **Aceptar sacrificio** queda encerrado. La decisión activa la furia del celador, la radio del equipo y la evacuación por Urgencias. Las otras rutas dejan de estar disponibles. Durante el protocolo, pulsa **P** o toca **Estabilizar** cada vez que aparezca el aviso. Tienes seis segundos para responder. Si el operador pierde una vida o no estabiliza el núcleo a tiempo, el protocolo falla.
+
+Si solo queda un superviviente al aceptar, debe resistir 60 segundos. En equipo son 90 segundos y al menos un compañero debe llegar a la salida norte de Urgencias. Cada persona evacuada pasa al modo espectador. Una victoria desbloquea la bata del último turno para el operador en Ajustes. Los textos de la científica tienen narración mediante síntesis de voz del dispositivo.
+
+</details>
 
 ### Central de rescate
 

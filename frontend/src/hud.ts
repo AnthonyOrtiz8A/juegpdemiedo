@@ -1,5 +1,6 @@
 import { REVIEW_CODE } from "../../shared/room";
 import { GATE_HITS, GATE_HIT_MS } from "../../shared/intro";
+import { coreHint } from "./protocol";
 import { safeClues, airParts, cargoParts, pumpParts, humidTunnel, BIO_Z, colors, flights, stairAt, zone, floorNames, BIO, PSY, ROOF, PAD, DRAIN, documents } from "../../shared/expansion";
 import { placeOf,stationAt, ADRENALINE, DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, doorKey, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
 import { $, drawIcons, isTouch, shell } from "./dom";
@@ -431,6 +432,12 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
       const has=(key:string)=>ex.done.includes(key);
       const notes=room.shift.notes;
       const route=$<HTMLSelectElement>("#route-choice").value;
+      const core=ex.core;
+      if(core && (core.operator || route==="core")){
+        setText($("#objective"),core.operator?"ÚLTIMO TURNO · "+(core.solo?"Contención":"A salvo "+core.saved.length):"ÚLTIMO TURNO · Tarjetas "+core.digits.length+"/3 · Fusibles "+core.fuses+"/2");
+        setText($("#route-hint"),coreHint(core));
+        return;
+      }
       const air=route==="air",drain=route==="drain";
       const destination=air?(ex.heliIn>=0?PAD:null):drain?(has("sluice")?DRAIN:null):ready?EXIT_POINT:null;
       const atExit=destination?survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
@@ -462,7 +469,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
         return pending.name+" · "+placeOf(stationAt(pending,ex));
       }
       const clue=safeClues.find(c=>!has(c.id));
-      const hint=gate?(ex.disabled===gate.id?"Reja bloqueada · "+Math.ceil(ex.repairIn/1000)+" s":card(gate.key)):
+      const hint=gate?(gate.id==="seal" && !core?.unlocked?"Control de acceso · Laboratorio −2":ex.disabled===gate.id?"Reja bloqueada · "+Math.ceil(ex.repairIn/1000)+" s":card(gate.key)):
         air?ex.heliIn>=0?"Sube a la H de la azotea":pending?partHint():!powered(panel)?powerHint:
           !room.cards.includes("white")?card("white"):report>=0?reportHint:"Llama por la radio de Contención −3":
         drain?has("sluice")?"Reúnanse tras la compuerta":has("chains")?(state.pos.z<BIO_Z-50 && section===BIO?

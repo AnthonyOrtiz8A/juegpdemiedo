@@ -1,5 +1,5 @@
 import * as T from "three";
-import {cargoParts, airParts, pumpParts, safeClues, sluiceWheels, DRAIN_END, DRAIN_MS, centralZ, PSY, ROOF, BIO, zone, gates, flights, stairWalls, RUN, BIO_Z, HALF_STAIR, type ExpansionView, stations, extensionWalls} from "../../shared/expansion";
+import {cargoParts, airParts, pumpParts, safeClues, sluiceWheels, DRAIN_END, DRAIN_MS, centralZ, CORE, PSY, ROOF, BIO, zone, gates, flights, stairWalls, RUN, BIO_Z, HALF_STAIR, type ExpansionView, stations, extensionWalls} from "../../shared/expansion";
 import {stationAt, floorY, RISE, DOORS, doorKey} from "../../shared/map";
 import {batchHospital} from "./hospital";
 
@@ -190,12 +190,12 @@ function build(section:number){
   const wheels=new Map<number,T.Group>();
   const indicators=new Map<string,T.Mesh>(),installed=new Map<string,T.Group>();
   const roof=section===ROOF,psy=section===PSY,bio=section===BIO;
-  const dz=bio?BIO_Z:0;
+  const dz=bio || section===CORE?BIO_Z:0;
   const flight=roof?helicopter():undefined;
   let water:T.Mesh|undefined;
   if(section){
-    const deck=psy?finish("#858573","#53574f",9):bio?finish("#35474a","#1e282a",9):finish("#536074","#333f51",6);
-    const walls=psy?finish("#c9bc9d","#7c7562",1,true):bio?0x234448:0x445059;
+    const deck=section===CORE?finish("#513a34","#231e1e",8):psy?finish("#858573","#53574f",9):bio?finish("#35474a","#1e282a",9):finish("#536074","#333f51",6);
+    const walls=section===CORE?0x53372f:psy?finish("#c9bc9d","#7c7562",1,true):bio?0x234448:0x445059;
     const len=bio?8-DRAIN_END:32,cz=8-len/2;
     box(deck,0,-.11,cz,24,.22,len);
     if(!roof)box(psy?0x6b695a:dark,0,4.1,cz,24,.2,len);
@@ -220,6 +220,41 @@ function build(section:number){
         box(roof?ice:psy?brass:bio && z<-17?dark:0xb4ce42,x,roof?.84:1,z,o.w+.08,.055,o.d+.08);
       }
     }
+  }
+  if(section===CORE){
+    const heat=lit(0xff652d), ember=lit(0xffce6e);
+    // Vasija central con blindaje segmentado, conductos y anillos de refrigeración.
+    cyl(dark,0,2,-10,2.25,4);
+    for(const y of [.24,.65,1.95,3.25,3.76]){
+      cyl(steel,0,y,-10,2.55,.32);
+      cyl(heat,0,y,-10,2.56,.055);
+    }
+    for(let i=0;i<24;i++){
+      const a=i*Math.PI/12, x=Math.sin(a),z=Math.cos(a);
+      box(i%2?heat:brass,2.27*x,2,-10+2.27*z,.23,3,.13).rotation.y=a;
+      if(i%2===0)cyl(steel,x*2.47,2,z*2.47-10,.095,3.98);
+      box(amber,x*3.65,.014,z*3.65-10,.51,.025,.14).rotation.y=a;
+    }
+    for(const side of [-1,1]){
+      for(const z of [-16,-6,3]){
+        const x=side*8;
+        box(0x2b2725,x,2,z,1.78,4,1.98);
+        for(const k of [-1,0,1])cyl(k?steel:brass,x+k*.51,2,z+.85,.18,4);
+        for(const y of [.4,2.8,3.3])box(y===2.8?heat:dark,x,y,z,1.9,.11,2.16);
+        box(steel,x*.5,3.73,z,8,.34,.6);
+        box(ember,x*.5,3.54,z,3.5,.035,.16);
+      }
+      for(let i=0;i<15;i++){
+        const z=6-i*2;
+        box(0x342c29,side*11.73,2,z,.34,3.95,.16);
+        box(i%3?brass:heat,side*11.52,2,z,.09,2.85,.07);
+        box(i%2?steel:amber,side*2.1,.015,z,.082,.012,1.9);
+      }
+    }
+    sign("04    /    NÚCLEO",0,2.88,-7.41,3.54,0,"#ffae74");
+    sign("PRESIÓN   CRÍTICA",0,2,-23.81,5,0,"#ff855c");
+    for(let i=0;i<10;i++)box(heat,10.9-i,.02,0,.52,.024,.085);
+    for(let i=0;i<10;i++)box(steel,0,.008,5-i,3,.014,.048);
   }
   if(psy){
     for(const s of [-1,1]){
@@ -406,7 +441,7 @@ function build(section:number){
       gate.position.set(x,0,z);
       for(let i=-7;i<=7;i++)b.box(steel,0,y+1.33,i*.17,.09,2.7,.064);
       for(const h of [.15,1.27,2.45])b.box(dark,0,y+h,0,.14,.17,2.68);
-      if(f.key)gate.userData.label=b.sign(f.key==="red"?"TARJETA ROJA":"TARJETA BLANCA",-dir*.09,y+1.47,0,1.75,-dir*Math.PI/2,f.key==="red"?"#ff7566":"#ffffff");
+      if(f.key)gate.userData.label=b.sign(f.id==="seal"?"ACCESO 04   /   LAB −2":f.key==="red"?"TARJETA ROJA":"TARJETA BLANCA",-dir*.09,y+1.47,0,1.75,-dir*Math.PI/2,f.key==="red"?"#ff7566":"#ffffff");
       shutters.set(f.id,gate);moving.add(gate);
     }
     for(const d of DOORS){
@@ -558,7 +593,7 @@ export class ExtendedWing{
     const ex=this.extra;
     for(const v of this.floors.values())v.group.visible=false;
     if(!ex)return;
-    for(const key of [0,PSY,BIO,ROOF]){
+    for(const key of [0,PSY,BIO,ROOF,CORE]){
       if(!key || Math.abs(x-key)<32)this.updateFloor(key,ex,t,dt);
     }
   }
@@ -584,6 +619,7 @@ export class ExtendedWing{
         device.position.set(site.x,floorY(site.x)+(id==="transceiver"?.34:0),site.z);
       }
       const slot=station.slot;
+      if(id==="clearance" && (!ex.core?.digits.length || ex.core.unlocked)){device.visible=false;continue;}
       device.visible=!ex.done.includes(id) && (slot===undefined || slot<this.reports);
     }
     for(const [id,obj] of v.installed){

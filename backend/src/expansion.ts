@@ -5,7 +5,10 @@ import type {Shift} from "./shift.js";
 type Result={ok:boolean;message:string;alarm?:string;open?:string};
 const fail=(message:string):Result=>({ok:false,message});
 
+import { Protocol } from "./protocol.js";
+
 export class Expansion {
+  core=new Protocol();
   sites?:Record<string,number>;
   done:string[]=[];
   heliAt=0;
@@ -54,11 +57,12 @@ export class Expansion {
   view(now:number,hunter=false):ExpansionView {
     let turning=0;
     for(const key of this.wheels.values())turning|=key==="wheel-0"?1:2;
-    return {sites:this.sites,safe:hunter?undefined:this.safe,drainIn:this.drainAt?Math.max(0,this.drainAt-now):-1,
+    return {core:this.core.view(now,hunter),sites:this.sites,safe:hunter?undefined:this.safe,drainIn:this.drainAt?Math.max(0,this.drainAt-now):-1,
       turning,turnIn:this.turnAt?Math.max(0,this.turnAt-now):-1,done:this.done,carriers:hunter?undefined:this.carriers,heliIn:this.heliAt?Math.max(0,this.heliAt-now):-1,
       disabled:this.repairAt>now?this.disabled:"",repairIn:Math.max(0,this.repairAt-now),cooldown:Math.max(0,this.readyAt-now)};
   }
   resume(ms:number){
+    this.core.resume(ms);
     if(this.heliAt)this.heliAt+=ms;
     if(this.nextTry)this.nextTry+=ms;
     if(this.safeTry)this.safeTry+=ms;

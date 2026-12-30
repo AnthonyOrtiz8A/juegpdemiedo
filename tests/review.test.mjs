@@ -22,7 +22,7 @@ test("La transmisión pierde volumen al alejarse de cualquiera de las pantallas"
 for(const extended of [false,true]){
   test("Revisión · pisos, cámaras y objetos en "+(extended?"extensiones":"original"),()=>{
     const model=makeReview(extended,()=>.42);
-    assert.deepEqual(model.floors.map(f=>f.n),extended?[3,2,1,0,-1,-2,-3]:[1,0,-1,-2]);
+    assert.deepEqual(model.floors.map(f=>f.n),extended?[3,2,1,0,-1,-2,-3,-4]:[1,0,-1,-2]);
     assert.equal(model.markers.filter(p=>p.camera).length,SECURITY_CAMERAS.length);
     assert.equal(model.markers.filter(p=>p.type==="Objeto").length,model.pickups.length);
     assert.equal(model.markers.some(p=>p.name==="Helipuerto"),extended);
@@ -74,7 +74,7 @@ for(const extended of [false,true]){
     const locks=DOORS.filter(d=>doorKey(d.id,extended)).map(d=>d.id);
     for(const candidates of [early,all]){
       const closed=candidates===early?[...locks,"maintenance-a","maintenance-b","vault","sky","deep"]:[];
-      const layout=collisionLayout([...closed,"chains","sluice"],[],extended);
+      const layout=collisionLayout([...closed,"seal","chains","sluice"],[],extended);
       const path=[{x:-5,z:3}],seen=new Set();
       for(const node of path){
         for(const [dx,dz] of [[.5,0],[-.5,0],[0,.5],[0,-.5]]){

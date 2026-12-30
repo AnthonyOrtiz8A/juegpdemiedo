@@ -1,13 +1,14 @@
 import { PICKUP_LABELS } from "./map.js";
 import { cargoParts } from "./expansion.js";
 
-export const routes={main:"Urgencias",air:"Helipuerto",drain:"Desagüe"};
+export const routes={main:"Urgencias",air:"Helipuerto",drain:"Desagüe",core:"El último turno"};
 export type EscapeRoute=keyof typeof routes;
 export const objects:Record<string,string>={
   ...PICKUP_LABELS, flashlight:"Linterna",cutters:"Cizalla",
   ...Object.fromEntries(cargoParts.map(p=>[p.id,p.name]))
 };
 const uses:Record<string,string>={
+  black:"Cada tarjeta revela dos cifras en el diario.", fuse:"Lleva dos al control del Laboratorio −2.",
   flashlight:"Enciéndela para detener al celador con el haz.",
   battery:"Recarga la linterna y la tableta al recogerla.",
   medkit:"Cura una lesión o entrega el botiquín a un compañero.",
@@ -52,9 +53,16 @@ export const achievements:Record<string,[string,string]>={
   trace:["Tras la pista","Usa el rastreo para localizar a un humano."],
   blind:["Punto ciego","Rompe una cámara de seguridad."],
   dark:["A oscuras","Apaga las luces como celador."],
+  sacrifice:["Último turno","Mantén el núcleo hasta que alguien consiga salir."],
+  memory:["Nunca te olvidaré","Escapa gracias a quien se quedó atrás."],
+  alone:["Héroe solitario","Completa el protocolo como último superviviente."],
+  stable:["Hasta el último segundo","Estabiliza el núcleo hasta la detonación."],
+  vain:["Sacrificio en vano","Completa la cuenta atrás sin que nadie llegue a salir."],
+  failed:["Protocolo fallido","Como celador, impide la autodestrucción."],
   win:["Turno cumplido","Gana como celador eliminando a todos los supervivientes."]
 };
 export const validEntries=new Set([
+  "secret:core","look:coat",
   ...Object.keys(objects).flatMap(k=>["found:"+k,"item:"+k]),
   ...Object.keys(achievements).map(k=>"badge:"+k),
   ...Object.keys(routes).map(k=>"exit:"+k)

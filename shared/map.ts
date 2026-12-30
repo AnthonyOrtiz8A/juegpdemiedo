@@ -1,4 +1,4 @@
-import { cargoParts, safeClues, BIO, PSY, ROOF, BIO_Z, DRAIN_END, RUN, flights, stairWalls, stairGates, zone, extensionWalls, gates, type ExtraCard } from "./expansion.js";
+import { cargoParts, safeClues, CORE, BIO, PSY, ROOF, BIO_Z, DRAIN_END, RUN, flights, stairWalls, stairGates, zone, extensionWalls, gates, type ExtraCard } from "./expansion.js";
 export const PRACTICE_LEVELS = {
   calm: { label: "Exploración", speed: .78, sight: 11, hearing: .7, reaction: 680 },
   normal: { label: "Normal", speed: 1, sight: 16, hearing: 1, reaction: 420 },
@@ -22,10 +22,11 @@ export type HideKind = "bed" | "closet";
 export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "fixture" | "wall";
 export const ADRENALINE = { duration:15000, speed:1.25, reach:2.5, push:3.2 } as const;
 export type DrawerItem = "report-a" | "report-b" | "radio" | "medkit" | "flare";
-export type PickupKind = DrawerItem | ExtraCard | "adrenaline" | "battery" | Part | "tablet" | "blue" | "amber";
+export type PickupKind = "black" | "fuse" | DrawerItem | ExtraCard | "adrenaline" | "battery" | Part | "tablet" | "blue" | "amber";
 
 export type Part = "lever" | "switch" | "cable";
 export const PICKUP_LABELS: Record<PickupKind,string> = {
+  black:"Tarjeta negra", fuse:"Fusible industrial",
   "report-a":"Informe A", "report-b":"Informe B", radio:"Radio de voz",
   yellow:"Tarjeta amarilla", red:"Tarjeta roja", purple:"Tarjeta morada", white:"Tarjeta blanca",
   adrenaline:"Adrenalina", blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", tablet:"Tableta",
@@ -223,7 +224,7 @@ export function generatorKey(notes:string[],reverse:boolean) {
 
 export function floorY(x: number): number {
   if(x>36.5) return RISE*(1+Math.min(1,(x-36.5)/RUN)+Math.max(0,Math.min(1,(x-PSY-12)/RUN)));
-  if(x< -52.5)return -RISE*(2+Math.min(1,(-52.5-x)/RUN));
+  if(x< -52.5)return -RISE*(2+Math.min(1,(-52.5-x)/RUN)+Math.max(0,Math.min(1,(BIO-12-x)/RUN)));
   if(x<LAB.top) return -RISE * (1 + Math.min(1,(LAB.top-x)/(LAB.top-LAB.landing)));
   if(x<WEST_EDGE) return -RISE*Math.min(1,(WEST_EDGE-x)/(WEST_EDGE-LOWER));
   return RISE * Math.max(0, Math.min(1, (x - BASE_EDGE) / (LANDING - BASE_EDGE)));
@@ -475,7 +476,7 @@ export function stationAt<T extends Point & {id:string}>(s:T,ex?:{sites?:Record<
 }
 export function placeOf(p:Point){
   const area=zone(p.x),ward=wardAt(p.x,p.z);
-  return area===PSY?"Psiquiatría · +2":area===ROOF?"Azotea · +3":area===BIO?
+  return area===CORE?"Núcleo · −4":area===PSY?"Psiquiatría · +2":area===ROOF?"Azotea · +3":area===BIO?
     (p.z<BIO_Z-18?"Túnel oeste · −3":"Contención · −3"):
     p.x<=LAB.landing?"Laboratorio · −2":p.x<WEST_EDGE?"Sótano · −1":
     (ward?roomName(ward):"Pasillo")+(p.x>=LANDING?" · +1":" · 0");
@@ -483,6 +484,9 @@ export function placeOf(p:Point){
 export function dealLoot(extended:boolean,random=Math.random){
   const items= PICKUP_SPAWNS.map(p=>({...p}));
   if(extended){
+    for(const kind of ["black","fuse"] as const){
+      for(let i=0;i<(kind==="black"?3:2);i++)items.push({id:kind+"-"+i,kind,x:0,z:0});
+    }
     items.find(p=>p.kind==="amber")!.kind="red";
     for(const kind of ["yellow","purple","white"] as const)items.push({id:"access-"+kind,kind,x:0,z:0});
   }
@@ -601,9 +605,9 @@ function clampToBounds(x: number, z: number, layout:Obstacle[]): Point {
         break;
       }
     }
-    const min=extra===BIO?BIO_Z+DRAIN_END+.5:extra?-23.5:BOUNDS.minZ;
-    const max=extra===BIO?BIO_Z+7.5:extra?7.5:BOUNDS.maxZ;
-    return {x:Math.max(BIO-11.5,Math.min(ROOF+11.5,x)),z:Math.max(min,Math.min(max,z))};
+    const min=extra===CORE?BIO_Z-23.5:extra===BIO?BIO_Z+DRAIN_END+.5:extra?-23.5:BOUNDS.minZ;
+    const max=extra===BIO || extra===CORE?BIO_Z+7.5:extra?7.5:BOUNDS.maxZ;
+    return {x:Math.max(CORE-11.5,Math.min(ROOF+11.5,x)),z:Math.max(min,Math.min(max,z))};
   }
   return {
     x: Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, x)),

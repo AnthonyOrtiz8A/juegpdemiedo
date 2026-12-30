@@ -10,11 +10,11 @@ const sections={item:"Objetos",badge:"Logros",exit:"Escapes"};
 type Section=keyof typeof sections;
 let tab:Section="item",inRound=false,storage="Guardado local";
 const dialog=()=>$<HTMLDialogElement>("#archive");
-const exitHints={main:"Reúne los informes y activa el generador.",air:"Pide rescate desde Contención y llega a la azotea.",drain:"Drena el túnel y abre la compuerta final."};
+const exitHints={main:"Reúne los informes y activa el generador.",air:"Pide rescate desde Contención y llega a la azotea.",drain:"Drena el túnel y abre la compuerta final.",core:"Completa la autodestrucción en el núcleo."};
 
 function render(){
   const data=tab==="item"?objects:tab==="badge"?achievements:routes;
-  const keys=Object.keys(data);
+  const keys=Object.keys(data).filter(id=>entries.has("secret:core") || !["core","black","fuse","sacrifice","memory","alone","stable","vain","failed"].includes(id));
   const count=keys.filter(id=>entries.has(tab+":"+id)).length;
   $("#archive-tabs").hidden=inRound;
   for(const button of document.querySelectorAll<HTMLButtonElement>("#archive-tabs button")){
@@ -25,7 +25,7 @@ function render(){
   $("#archive-storage").textContent=storage;
   $("#archive-progress").style.width=100*count/keys.length+"%";
   $("#archive-guide").textContent=tab==="item"?"Recoge y usa cada objeto. Las tarjetas y baterías se activan al recogerlas.":
-    tab==="badge"?"Sigue las pistas de ambos bandos para completar el diario.":"Escapa con vida por cada una de las tres salidas.";
+    tab==="badge"?"Sigue las pistas de ambos bandos para completar el diario.":"Escapa con vida por cada ruta descubierta.";
   // Solo se muestran nombres y pistas del catálogo local.
   $("#archive-list").innerHTML=keys.map((id,i)=>{
     const open=entries.has(tab+":"+id);
@@ -34,13 +34,15 @@ function render(){
       [routes[id as keyof typeof routes],exitHints[id as keyof typeof routes]]:
       [open || found?objects[id]:"Objeto bloqueado",open || found?useHint(id):discoveryHint(id)];
     const tag=open?"✓ "+(tab==="exit"?"Escapaste":"Desbloqueado"):found?"Por usar":"Bloqueado";
-    const role=tab==="badge"?(i>=7?"Celador":"Humano"):String(i+1).padStart(2,"0");
+    const role=tab==="badge"?(["hunt","trace","blind","dark","failed","win"].includes(id)?"Celador":"Humano"):String(i+1).padStart(2,"0");
     return '<article class="'+(open?"unlocked":found?"found":"")+'"><small>'+role+" · "+tag+'</small><h3>'+title+'</h3><p>'+hint+'</p></article>';
   }).join("");
 }
 function add(list:string[]){
   for(const id of list)if(validEntries.has(id))entries.add(id);
   try{localStorage.setItem(key,JSON.stringify([...entries]));}catch{storage="Solo en esta sesión";}
+  const coat=document.querySelector<HTMLButtonElement>(".uniforms button:nth-child(6)");
+  if(coat)coat.hidden=!entries.has("look:coat");
   if(dialog().open)render();
 }
 function open(round:boolean){

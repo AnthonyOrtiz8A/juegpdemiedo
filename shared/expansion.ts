@@ -5,10 +5,18 @@ export type ExtraCard="yellow"|"red"|"purple"|"white";
 export const colors:Record<string,string>={blue:"azul",amber:"ámbar",yellow:"amarilla",red:"roja",purple:"morada",white:"blanca"};
 // Las tres escaleras siguen el mismo eje y pendiente que las de Cirugía.
 export const PSY=56.5, ROOF=88.5, BIO=-72.5, BIO_Z=-20;
+export const CORE=BIO-32;
+export const reactor={id:"reactor",x:CORE,z:BIO_Z-4,name:"Operar núcleo"};
+export const clearance={id:"clearance",x:-43,z:-16.2,name:"Acceso 04"};
+export interface CoreView {
+  digits:string[]; fuses:number; unlocked:boolean;
+  operator?:string; name?:string; solo:boolean; remaining:number; drift:number; saved:string[];
+}
 export const RUN=8, HALF_STAIR=1.35;
 export const flights=[
   {id:"ward",x:36.5,z:-10,dir:1,key:"",from:"Preoperatorio +1",to:"Psiquiatría +2"},
   {id:"sky",x:PSY+12,z:0,dir:1,key:"white",from:"Psiquiatría +2",to:"Azotea +3"},
+  {id:"seal",x:BIO-12,z:BIO_Z,dir:-1,key:"protocol",from:"Contención −3",to:"Sector −4"},
   {id:"deep",x:-52.5,z:BIO_Z,dir:-1,key:"red",from:"Laboratorio −2",to:"Contención −3"}
 ];
 export function stairAt(x:number){
@@ -17,9 +25,9 @@ export function stairAt(x:number){
 export const stairGates:Obstacle[]=flights.map(f=>({
   id:f.id,x:f.x,z:f.z,w:.2,d:HALF_STAIR*2,kind:"wall",vault:false,hide:null
 }));
-export const floorNames:Record<number,string>={[PSY]:"+2 · Psiquiatría",[ROOF]:"+3 · Azotea",[BIO]:"−3 · Contención"};
+export const floorNames:Record<number,string>={[PSY]:"+2 · Psiquiatría",[ROOF]:"+3 · Azotea",[CORE]:"−4 · Núcleo",[BIO]:"−3 · Contención"};
 export function zone(x:number){
-  return x<-56.5 ? BIO : x>72.5 ? ROOF : x>40.5 ? PSY : 0;
+  return x<BIO-16 ? CORE : x<-56.5 ? BIO : x>72.5 ? ROOF : x>40.5 ? PSY : 0;
 }
 export const documents=(size:number)=>size>=7?4:size>=4?3:2;
 export const DRAIN_END=-60;
@@ -47,6 +55,7 @@ export function humidityOut(p:Point,now:number){
 }
 export const FLIGHT=60000, SABOTAGE=12000, RECHARGE=40000;
 export interface ExpansionView {
+  core?:CoreView;
   sites?:Record<string,number>;
   done:string[];
   carriers?:Record<string,string>;
@@ -83,6 +92,7 @@ export function radioRequirement(done:string[],power:boolean,cards:string[]){
 }
 
 export const stations=[
+  {...reactor,slot:undefined},{...clearance,slot:undefined},
   {id:"records",x:PSY+9,z:-20,name:"Leer expediente psiquiátrico",slot:2},
   {id:"analysis",x:BIO+9,z:BIO_Z-10,name:"Leer informe de contención",slot:3},
   ...airParts.flatMap(p=>[
@@ -109,17 +119,17 @@ export const gates=[
 ].map((g):Obstacle=>({...g,kind:"wall",hide:null,vault:false}));
 const walls:Obstacle[]=[];
 function wall(id:string,x:number,z:number,w:number,d:number,kind:Obstacle["kind"]="wall"){
-  if(zone(x)===BIO)z+=BIO_Z;
+  if(zone(x)===BIO || zone(x)===CORE)z+=BIO_Z;
   walls.push({id,x,z,w,d,kind,vault:false,hide:null});
 }
-for(const x of [PSY,ROOF,BIO]){
+for(const x of [PSY,ROOF,BIO,CORE]){
   const end=x===BIO?DRAIN_END:-24;
   for(const s of [-1,1]){
     const edge=x+s*12;
     const f=flights.find(f=>f.x+f.dir*RUN===edge || f.x===edge);
     if(!f)wall(x+"-side"+s,edge,(8+end)/2,.3,8-end);
     else{
-      const z=f.z-(x===BIO?BIO_Z:0);
+      const z=f.z-(x===BIO || x===CORE?BIO_Z:0);
       wall(x+"-north"+s,edge,(end+z-HALF_STAIR)/2,.3,z-HALF_STAIR-end);
       wall(x+"-south"+s,edge,(8+z+HALF_STAIR)/2,.3,8-z-HALF_STAIR);
     }
@@ -154,6 +164,8 @@ for(const side of [-1,1]){
   wall("sluice-side"+side,BIO+side*7,-55,10,.5);
   wall("outfall"+side,BIO+side*7,-57.5,10,5);
 }
+wall("vessel",CORE,-10,5,5,"fixture");
+for(const side of [-1,1])for(const z of [-16,-6,3])wall("conduit"+side+z,CORE+side*8,z,1.8,2,"fixture");
 wall("central",BIO,6.65,12,1.3,"fixture");
 wall("separator",BIO+7,-7.4,10,.24);
 wall("tanks",BIO-8,-12,4,2,"fixture");
@@ -167,7 +179,7 @@ for(const f of flights){
     id:f.id+id,kind:"wall",x,z,w,d,vault:false,hide:null
   });
   for(const s of [-1,1])block("rail"+s,f.x+f.dir*RUN/2,f.z+s*(HALF_STAIR+.1),RUN,.2);
-  if(f.id==="sky")continue;
+  if(f.id==="sky" || f.id==="seal")continue;
   const start=f.id==="ward"?-35:-25,end=f.id==="ward"?-7:-15;
   block("north",f.x,(start+f.z-HALF_STAIR)/2,.32,f.z-HALF_STAIR-start);
   block("south",f.x,(end+f.z+HALF_STAIR)/2,.32,end-f.z-HALF_STAIR);

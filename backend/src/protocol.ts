@@ -1,7 +1,10 @@
-import {reactor,clearance,type CoreView} from "../../shared/expansion.js";
+import {CORE_DURATION,CORE_GRACE,CORE_WINDOW,CORE_GATE_X,ROOF,BIO,BIO_Z,reactor,clearance,type CoreView} from "../../shared/expansion.js";
 import {hasLineOfSight,type Point,type Obstacle} from "../../shared/map.js";
 
+import type { Evacuee } from "../../shared/book.js";
+
 export class Protocol {
+  evacuees:Evacuee[]=[];
   digits:string[]=[];
   fuses=0;
   unlocked=false;
@@ -10,6 +13,25 @@ export class Protocol {
   solo=false;
   end=0;
   drift=0;
+  sealAt=0;
+  sealed=false;
+  failures=0;
+  round=0;
+  required=0;
+  hits=0;
+  private taps=new Map<string,number>();
+  private spawns=0;
+  respawn(){
+    return this.spawns++%2===0?{x:ROOF,z:0}:{x:BIO,z:BIO_Z-16};
+  }
+
+  private nextRound(now:number){
+    this.round++;
+    this.hits=0;
+    this.taps.clear();
+    this.required=2+Math.floor(Math.random()*3);
+    this.drift=now+CORE_WINDOW+(this.round===1?0:3000+Math.floor(Math.random()*2000));
+  }
   saved=new Set<string>();
   retry=0;
 
@@ -34,29 +56,41 @@ export class Protocol {
       this.operator=p.id;
       this.name=p.name;
       this.solo=living===1;
-      this.end=now+(this.solo?60000:90000);
-      this.drift=now+14000;
+      this.end=now+CORE_DURATION;
+      this.sealAt=now+CORE_GRACE;
+      this.nextRound(this.sealAt);
       return "";
     }
-    if(action==="balance" && this.operator===p.id && now>=this.drift-6000 && now<this.drift && now<this.end){
-      this.drift=now+14000;
+    if(action==="balance" && this.operator && this.sealed && p.x<CORE_GATE_X &&
+       now>=this.drift-CORE_WINDOW && now<this.drift && this.drift<=this.end &&
+       code===String(this.round) && now>=(this.taps.get(p.id)??0)){
+      this.taps.set(p.id,now+650);
+      if(++this.hits>=this.required)this.nextRound(now);
       return "";
     }
     return "Acción no disponible.";
   }
   outcome(now:number){
     if(!this.operator)return;
-    if(this.drift<this.end && now>=this.drift)return "failed";
+    while(this.failures<2 && this.drift<=this.end && now>=this.drift){
+      this.failures++;
+      this.nextRound(this.drift);
+    }
+    if(this.failures>=2)return "overload";
     if(now>=this.end)return this.solo || this.saved.size?"success":"vain";
   }
   resume(ms:number){
-    if(this.operator){this.end+=ms;this.drift+=ms;}
+    if(this.operator){
+      this.end+=ms;this.drift+=ms;this.sealAt+=ms;
+      for(const [id,until] of this.taps)this.taps.set(id,until+ms);
+    }
     if(this.retry)this.retry+=ms;
   }
   view(now:number,hunter:boolean):CoreView|undefined{
     if(!this.digits.length && !this.fuses)return;
     return {digits:hunter?this.digits.map(()=>""):this.digits,fuses:this.fuses,unlocked:this.unlocked,
       operator:this.operator,name:this.name,solo:this.solo,remaining:Math.max(0,this.end-now),
+      sealIn:Math.max(0,this.sealAt-now),failures:this.failures,round:this.round,required:this.required,hits:this.hits,
       drift:Math.max(0,this.drift-now),saved:[...this.saved]};
   }
 }

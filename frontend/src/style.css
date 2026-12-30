@@ -92,8 +92,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ember-brigh
 .crosshair span:last-child { top: 1px; left: 7px; width: 1px; height: 14px; }
 .interaction-prompt { position: absolute; top: calc(50% + 30px); left: 50%; display: flex; align-items: center; gap: 8px; max-width: 280px; padding: 6px 10px; transform: translateX(-50%); border: 1px solid rgba(213, 154, 104, .5); background: rgba(9, 12, 10, .82); color: var(--ash); font-size: 9px; letter-spacing: .04em; white-space: nowrap; }
 .interaction-prompt kbd { min-width: 22px; padding: 2px 5px; border: 1px solid rgba(213, 154, 104, .7); color: var(--ember-bright); font: inherit; font-size: 8px; text-align: center; }
-.interaction-prompt.far { border-color: rgba(150, 160, 148, .32); background: rgba(9, 12, 10, .68); color: rgba(190, 198, 187, .72); }
-.interaction-prompt.far kbd { border-color: rgba(150, 160, 148, .4); color: rgba(190, 198, 187, .72); }
 .control-button.contextual { border-color: rgba(213, 154, 104, .85); box-shadow: inset 0 0 0 1px rgba(213, 154, 104, .35), 0 0 16px rgba(177, 99, 51, .3); color: var(--ember-bright); }
 .control-button.power-button { border-color: rgba(143, 166, 143, .55); color: #a9c0a5; }
 .control-button.cooling { opacity: .4; cursor: not-allowed; }
@@ -790,3 +788,13 @@ input { -webkit-user-select: text; user-select: text; }
  .entry-panel:has(.mode-choice) h1 br {display:none;}
  .entry-panel:has(.mode-choice) h1 em {margin-left:6px;}
 }
+
+.pad-active :is(button,input,summary,select):focus { outline: 3px solid #ffbc76 !important; outline-offset: -2px; }
+#pad-guide { color:#cfdbd2; font-size:13px; line-height:1.5; }
+#pad-guide summary { cursor:pointer; color:#ffbc76; padding:6px; }
+#pad-guide p { margin:8px 4px; }
+#pad-keys { background:#101917; color:#f2f6ef; border:1px solid #53635e; padding:14px; max-height:92dvh; }
+#pad-keys::backdrop { background:#020505cc; }
+#pad-keys output { display:block; min-height:2em; white-space:pre; }
+#pad-keys div { display:grid; grid-template-columns:repeat(8,min(9vw,44px)); gap:3px; }
+#pad-keys button { color:inherit; background:#24312e; height:clamp(26px,8dvh,42px); }

@@ -238,7 +238,7 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
   let pitch=0,crouch=0,run=0,support=0,passenger=0,limping=0;
   let reachStart=-10,gesture:Gesture="pickup",wasAirborne=false,landed=-10;
   function reach(time:number,kind:Gesture="pickup") { reachStart=time; gesture=kind; }
-  function animate(time:number,dt:number,dx:number,dz:number,player:PlayerView,leap:number,hide:number,work:Activity|null) {
+  function animate(time:number,dt:number,dx:number,dz:number,player:Pick<PlayerView,"injured"|"carriedBy"|"carrying"|"sprint"|"pitch"|"crouching"|"hidden"|"exhausted">,leap:number,hide:number,work:Activity|null) {
     const {injured,carriedBy,carrying,sprint}=player;
     pitch=follow(pitch,player.pitch,15,dt);
     crouch=follow(crouch,Number(player.crouching),12,dt);

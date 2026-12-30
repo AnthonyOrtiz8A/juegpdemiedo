@@ -190,12 +190,15 @@ export const DRAWERS=[
   {id:"radio",x:6,z:1.6},{id:"supplies",x:-7,z:-9.6},
   {id:"pharmacy",x:8,z:-36.83},{id:"stores",x:-28,z:-45.8}
 ];
+// Los índices del hospital conservan sus informes y la radio en ambos modos.
+const extendedDrawers=DRAWERS.concat(extensionWalls.filter(o=>o.kind==="drawer").map(({id,x,z})=>({id,x,z})));
+export const drawersFor=(extended:boolean)=>extended?extendedDrawers:DRAWERS;
 export const DRAWER_FLIGHT_MS=720;
 export function drawerSide(index:number){
   return index===0 || index===3 || index===5 ? -1 : 1;
 }
 export function drawerDrop(index:number){
-  const d=DRAWERS[index];
+  const d=extendedDrawers[index];
   // La salida queda al lado de quien está mirando de frente al cajón.
   return {id:"drawer:"+d.id,x:d.x+(index===2?-.52:.52),z:d.z+drawerSide(index)*1.29};
 }

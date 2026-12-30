@@ -52,28 +52,24 @@ function wallPlanes(closed: ReadonlySet<string>,extended:boolean) {
 
 // Proyectar los extremos de la caja sobre el muro. Si una sola esquina
 // sobresale, conservar el objeto completo. El margen evita saltos en el umbral.
-function covered(eye:Vector3, bounds:Box3, planes:readonly Screen[]):boolean {
+function covers(eye:Vector3, bounds:Box3, plane:Screen):boolean {
   const {min,max}=bounds;
-  for (const plane of planes) {
-    const {axis,at,start,end,bottom,top}=plane;
-    const delta=at-eye[axis];
-    if (Math.abs(delta)<.25) continue;
-    if (delta>0 ? min[axis]<=at+.04 : max[axis]>=at-.04) continue;
-    const cross=axis==="x" ? "z" : "x";
-    const near=delta/((delta>0 ? min : max)[axis]-eye[axis]);
-    const far=delta/((delta>0 ? max : min)[axis]-eye[axis]);
-    const origin=eye[cross], low=min[cross]-origin, high=max[cross]-origin;
-    if (origin+low*(low<0 ? near : far)<start+.04 ||
-        origin+high*(high>0 ? near : far)>end-.04) continue;
-    const base=min.y-eye.y, head=max.y-eye.y;
-    if (eye.y+base*(base<0 ? near : far)>=bottom &&
-        eye.y+head*(head>0 ? near : far)<=top) return true;
-  }
-  return false;
+  const {at,start,end,bottom,top}=plane;
+  const xAxis=plane.axis==="x";
+  const along=xAxis?eye.x:eye.z, delta=at-along;
+  const lo=xAxis?min.x:min.z, hi=xAxis?max.x:max.z;
+  if(Math.abs(delta)<.25 || (delta>0 ? lo<=at+.04 : hi>=at-.04))return false;
+  const near=delta/((delta>0?lo:hi)-along);
+  const far=delta/((delta>0?hi:lo)-along);
+  const origin=xAxis?eye.z:eye.x;
+  const low=(xAxis?min.z:min.x)-origin, high=(xAxis?max.z:max.x)-origin;
+  if(origin+low*(low<0?near:far)<start+.04 || origin+high*(high>0?near:far)>end-.04)return false;
+  const base=min.y-eye.y, head=max.y-eye.y;
+  return eye.y+base*(base<0?near:far)>=bottom && eye.y+head*(head>0?near:far)<=top;
 }
 
 export class HospitalOcclusion {
-  private readonly items = new Map<Object3D,Box3>();
+  private readonly items = new Map<Object3D,{bounds:Box3; blocker?:Screen}>();
   private readonly closed = new Set<string>();
   private planes:Screen[]=[];
   private dirty=true;
@@ -85,7 +81,7 @@ export class HospitalOcclusion {
 
   track(object:Object3D,bounds=new Box3().setFromObject(object)) {
     if (bounds.isEmpty()) return;
-    this.items.set(object,bounds);
+    this.items.set(object,{bounds});
     this.previous.x=Infinity;
   }
 
@@ -104,10 +100,22 @@ export class HospitalOcclusion {
     // La rotación y el zoom se resuelven aparte en el frustum de Three.js.
     if (!this.dirty && this.previous.equals(eye)) return;
     if (this.dirty) {
+      for(const item of this.items.values())item.blocker=undefined;
       this.planes=wallPlanes(this.closed,this.extended);
       this.dirty=false;
     }
     this.previous.copy(eye);
-    for (const [object,box] of this.items) object.visible=!covered(eye,box,this.planes);
+    // Si el mismo muro sigue tapando la caja, no hace falta recorrer los demás.
+    for(const [object,item] of this.items){
+      if(item.blocker && covers(eye,item.bounds,item.blocker)){
+        object.visible=false;
+        continue;
+      }
+      item.blocker=undefined;
+      for(const plane of this.planes){
+        if(covers(eye,item.bounds,plane)){item.blocker=plane;break;}
+      }
+      object.visible=!item.blocker;
+    }
   }
 }

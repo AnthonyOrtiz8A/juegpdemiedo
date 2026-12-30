@@ -1,6 +1,6 @@
 import { initProtocol,syncProtocol } from "./protocol";
 import { showPack, syncPack } from "./pack";
-import { flights, airParts, pumpParts, safeClues, BIO, BIO_Z, TURN_MS, colors, PAD, ROOF, zone } from "../../shared/expansion";
+import { CORE_GATE_X, flights, airParts, pumpParts, safeClues, BIO, BIO_Z, TURN_MS, colors, PAD, ROOF, zone } from "../../shared/expansion";
 import { routes } from "../../shared/book";
 import { stationAt, placeOf, wrapAngle, DOORS, powered, distanceToBoxCenter } from "../../shared/map";
 import { $, canvas,isTouch } from "./dom";
@@ -38,7 +38,7 @@ export function shiftAction(kind:string,target=""){
     if(r.message)showToast(r.message,2400);
   });
 }
-const nearestStair=()=>flights.find(l=>!state.room?.closed.includes(l.id) && Math.hypot(l.x-state.pos.x,l.z-state.pos.z)<=2.4);
+const nearestStair=()=>flights.find(l=>!(l.id==="seal" && state.room?.extra?.core?.operator) && !state.room?.closed.includes(l.id) && Math.hypot(l.x-state.pos.x,l.z-state.pos.z)<=2.4);
 const codeSize=()=>terminal==="safe"?4:2*(state.room?.shift.notes.length??2);
 function digit(k:string){
   if(k==="OK"){
@@ -97,7 +97,7 @@ function refresh(){
       "Tarjetas negras "+c.digits.length+"/3 · Autorización "+c.digits.join(" ")+" · Fusibles "+c.fuses+"/2",
       (powered(room.panel) && room.cards.includes("red")?"✓ ":"○ ")+"Repara la electricidad y consigue la tarjeta roja.",
       (c.unlocked?"✓ ":"○ ")+"Introduce las seis cifras en Laboratorio −2 y baja por el oeste de Contención −3.",
-      "Estabiliza el núcleo al recibir la señal. Si quedas solo resiste 60 s. En equipo tienes 90 s y al menos un compañero debe salir por Urgencias."
+      "60 s en total. La reja se cierra a los 10 s. Comparte las pulsaciones o evacúa por Urgencias. Dos rondas fallidas provocan la explosión."
     ].join("\n"));
     const parts=airParts.map(part=>{
       const owner=ex.carriers?.[part.id];
@@ -164,6 +164,7 @@ function release(key:string){
   if(key==="N")socket.emit("action:breath",false);
   if(key==="V")talk(false);
 }
+export {press as pressTool,release as releaseTool};
 function releaseAll(){for(const k of held)release(k)}
 let lastUpdate=0;
 export function syncShift(){
@@ -207,7 +208,10 @@ export function syncShift(){
   const ex=room.extra;
   const atGate=ex && !monster && zone(state.pos.x)===BIO && state.pos.z<BIO_Z-50;
   const c=ex?.core;
-  const status=c?.operator?"AUTODESTRUCCIÓN · "+Math.ceil(c.remaining/1000)+" s · "+(monster?"FURIA":c.operator===me.id?"OPERADOR":"URGENCIAS"):atGate && ex.turnIn>=0?"MANTÉN · "+Math.ceil(ex.turnIn/1000)+" s":
+  const closing=!!c?.operator && c.sealIn>0;
+  $("#warning").classList.toggle("core-closing",closing);
+  const status=closing?"Las puertas del núcleo se cierran en "+Math.ceil(c.sealIn/1000)+" s\nAutodestrucción en "+Math.ceil(c.remaining/1000)+" s · Salida por Urgencias":
+    c?.operator?"AUTODESTRUCCIÓN · "+Math.ceil(c.remaining/1000)+" s · "+(monster?"FURIA":c.saved.includes(me.id)?"A SALVO":state.pos.x<CORE_GATE_X?"FALLOS "+c.failures+"/2":"URGENCIAS"):atGate && ex.turnIn>=0?"MANTÉN · "+Math.ceil(ex.turnIn/1000)+" s":
     atGate && ex.turning?"FALTA GIRAR LA VÁLVULA "+(ex.turning===1?"B":"A"):
     !monster && ex && ex.drainIn>0 && zone(state.pos.x)===BIO?"DRENANDO · "+Math.ceil(ex.drainIn/1000)+" s":
     flight>0?"HELICÓPTERO · "+Math.ceil(flight/1000)+" s":s.exitIn>0?"EVACUACIÓN · "+Math.ceil(s.exitIn/1000)+" s":s.holding?"SIN RESPIRAR":

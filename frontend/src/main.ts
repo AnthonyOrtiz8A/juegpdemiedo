@@ -13,6 +13,7 @@ import { state } from "./state";
 import { initPack } from "./pack";
 import { initBook } from "./book";
 import { initShift } from "./shift";
+import { initDuel } from "./duel";
 import * as game from "./game";
 
 // Composición de la aplicación: se crean los singletons, se monta la interfaz
@@ -21,6 +22,7 @@ const scene = new HospitalScene(canvas);
 setScene(scene);
 app.innerHTML = APP_MARKUP;
 initControls();
+initDuel();
 initOptions();
 initShift();
 initBook();

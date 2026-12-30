@@ -1,3 +1,4 @@
+import type {EscapeRoute,Evacuee} from "../../shared/book";
 import {profile} from "./profile";
 import { expandSnapshot, snapshotVersion } from "../../shared/snapshot";
 import type {Difficulty, TeamSignal, TurnReport} from "../../shared/map";
@@ -88,7 +89,9 @@ export interface CaughtEvent {
 }
 
 export interface GameEndEvent {
-  finale?:{name:string;operator:string;solo:boolean;result:string;saved:string[]};
+  route?:EscapeRoute;
+  evacuees:Evacuee[];
+  finale?:{name:string;operator:string;solo:boolean;result:string;saved:string[];winners?:string[]};
   report: TurnReport;
   phase: GamePhase;
   message: string;
@@ -159,7 +162,7 @@ export const net = {
     socket.emit("action:adrenaline",(result:ActionResult)=>{
       if(!result.ok) return showToast(result.message ?? "No puedes usar adrenalina ahora.");
       getScene().reach(socket.id!,true,"heal");
-      playEffect("heal");
+      playEffect("syringe");
       showToast("Adrenalina · Corre sin cansarte y empuja al celador si atrapa a alguien.",3200);
     });
   },

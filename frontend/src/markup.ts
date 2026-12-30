@@ -22,6 +22,15 @@ export const APP_MARKUP = `
       <label>Volumen <output id="vol-value"></output><input id="volume" type="range" min="0" max="100"></label>
       <label>Parpadeos ambientales<input id="flashes" type="checkbox"></label>
       <label>Mostrar FPS y ping<input id="show-metrics" type="checkbox"></label>
+      <details id="pad-guide">
+        <summary>Mandos · PS4, PS5 y Xbox</summary>
+        <p>Conecta el mando y pulsa un botón. Los botones se indican en orden PlayStation / Xbox.</p>
+        <p><b>Menús</b> · Cruceta para navegar y ajustar valores. ✕ / A acepta o abre el teclado. ○ / B vuelve. Options / Menu pausa.</p>
+        <p><b>En partida</b> · Stick izquierdo para caminar y derecho para mirar. □ / X interactúa. ✕ / A salta, estabiliza o forcejea. Share, Create / View abre el diario.</p>
+        <p><b>Superviviente</b> · Mantén L2 / LT para correr o ○ / B para agacharte. △ / Y linterna. L1 y R1 / LB y RB cambian de objeto, R2 / RT lo usa. L3 señala y R3 abre la tableta. Cambia de cámara con los botones superiores y usa ✕ / A para el zoom.</p>
+        <p>↑ Mochila · ↓ Dar botiquín · ← Hablar · → Cerrar puerta o aguantar la respiración al esconderte.</p>
+        <p><b>Monstruo</b> · R2 / RT ataca. L2 / LT impulso. ○ / B apaga las luces. △ / Y rastrea. ↑ Furia · ↓ Sabotaje · ← Silencio · → Señuelo.</p>
+      </details>
       <fieldset><legend>Tu superviviente</legend>
         <div class="uniforms">
           ${["Verde","Azul","Óxido","Oliva","Violeta","Bata del último turno"].map((name,i)=>`<button type="button" aria-pressed="false"><i data-lucide="shirt"></i>${name}</button>`).join("")}
@@ -157,6 +166,13 @@ export const APP_MARKUP = `
       <h2 id="pause-title">PAUSA</h2>
       <p id="pause-note"></p>
       <p id="pause-tip"></p>
+      <section id="test-tools" hidden>
+        <label for="test-place">Viajar sin perder el progreso</label>
+        <div><select id="test-place"></select><button id="test-go">Ir</button></div>
+        <label for="test-route">Reiniciar con los requisitos de salida listos</label>
+        <div><select id="test-route"></select><button id="test-prepare">Preparar</button></div>
+        <button id="test-back">Volver al visor</button>
+      </section>
       <button class="action-button action-secondary" id="pause-settings" type="button">AJUSTES Y PERSONAJE</button>
       <button class="action-button action-secondary" id="leave-button" type="button">SALIR DE LA SALA</button>
       <button class="action-button action-primary" id="resume-button" type="button">REANUDAR</button>

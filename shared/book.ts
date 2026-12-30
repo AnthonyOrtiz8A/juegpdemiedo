@@ -2,6 +2,7 @@ import { PICKUP_LABELS } from "./map.js";
 import { cargoParts } from "./expansion.js";
 
 export const routes={main:"Urgencias",air:"Helipuerto",drain:"Desagüe",core:"El último turno"};
+export interface Evacuee { id:string; name:string; look:number }
 export type EscapeRoute=keyof typeof routes;
 export const objects:Record<string,string>={
   ...PICKUP_LABELS, flashlight:"Linterna",cutters:"Cizalla",
@@ -58,7 +59,7 @@ export const achievements:Record<string,[string,string]>={
   alone:["Héroe solitario","Completa el protocolo como último superviviente."],
   stable:["Hasta el último segundo","Estabiliza el núcleo hasta la detonación."],
   vain:["Sacrificio en vano","Completa la cuenta atrás sin que nadie llegue a salir."],
-  failed:["Protocolo fallido","Como celador, impide la autodestrucción."],
+  failed:["Protocolo fallido","Como celador, provoca dos fallos de estabilización."],
   win:["Turno cumplido","Gana como celador eliminando a todos los supervivientes."]
 };
 export const validEntries=new Set([

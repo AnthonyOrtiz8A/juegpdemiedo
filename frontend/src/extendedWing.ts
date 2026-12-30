@@ -181,6 +181,8 @@ function galleries(b:ReturnType<typeof draw>){
 }
 
 // Los objetos móviles se crean una vez en el grupo global, aunque cambien de planta.
+const sections=[0,BIO,PSY,ROOF,CORE];
+const stationIndex=new Map(stations.map(s=>[s.id,s]));
 const movable=new Set([...cargoParts,...safeClues].map(p=>p.id));
 function build(section:number){
   const group=new T.Scene(),{box,cyl,oval,sign,mesh}=draw(group);
@@ -188,6 +190,7 @@ function build(section:number){
   const shutters=new Map<string,T.Group>(),devices=new Map<string,T.Group>();
   const signals=new Map<string,T.Mesh>();
   const wheels=new Map<number,T.Group>();
+  const drawers=new Map<string,{tray:T.Group;handle:T.Mesh;z:number}>();
   const indicators=new Map<string,T.Mesh>(),installed=new Map<string,T.Group>();
   const roof=section===ROOF,psy=section===PSY,bio=section===BIO;
   const dz=bio || section===CORE?BIO_Z:0;
@@ -212,6 +215,25 @@ function build(section:number){
           for(const t of [-1,1])cyl(steel,x+s*1.38,.57,z+t*.6,.045,1.1);
           box(steel,x+s*1.38,1.11,z,.085,.082,1.25);
         }
+      }else if(o.kind==="drawer"){
+        // Archivador esmaltado con tirador iluminado en el cajón registrable.
+        box(0x324740,x,.51,z,o.w,1.02,o.d);
+        box(cream,x,1.05,z,1.48,.07,.68);
+        for(const side of [-1,1])box(steel,x+side*.65,.07,z,.08,.14,.55);
+        for(const y of [.21,.51]){
+          box(0x687f70,x,y,z+.316,1.34,.278,.046);
+          box(brass,x,y,z+.37,.35,.043,.064);
+          box(cream,x-.45,y,z+.35,.21,.075,.01);
+        }
+        box(dark,x,.82,z+.315,1.35,.3,.018);
+        const tray=new T.Group(),b=draw(tray);
+        tray.position.set(x,.82,z);
+        b.box(0x596f61,0,0,.35,1.34,.29,.056);
+        b.box(dark,0,-.12,.13,1.31,.035,.42);
+        for(const side of [-1,1])b.box(steel,side*.64,-.034,.13,.032,.21,.42);
+        const handle=b.box(amber,0,0,.41,.38,.054,.075);
+        drawers.set(o.id,{tray,handle,z});
+        moving.add(tray);
       }else if(o.kind==="wall"){
         const h=roof?1.05:4;
         const skin=bio && z<-17?0x111a1d:walls;
@@ -574,7 +596,11 @@ function build(section:number){
   batchHospital(group,0);
   group.add(moving);
   group.position.set(section,floorY(section),dz);
-  return {group,devices,signals,shutters,water,flight,indicators,installed,wheels};
+  group.updateMatrixWorld(true);
+  for(const child of group.children){
+    if(child!==moving)child.traverse(o=>{o.matrixAutoUpdate=false;});
+  }
+  return {group,devices,signals,shutters,drawers,water,flight,indicators,installed,wheels};
 }
 
 export class ExtendedWing{
@@ -583,37 +609,63 @@ export class ExtendedWing{
   private extra?:ExpansionView;
   private closed:string[]=[];
   private reports=0;
+  private warming=false;
+  private intro=false;
+  private prepare(key:number){
+    let floor=this.floors.get(key);
+    if(!floor){
+      floor=build(key);
+      floor.group.visible=false;
+      this.floors.set(key,floor);
+    }
+    return floor;
+  }
+  // Preparar una planta por turno libre mientras se reproduce la introducción.
+  warmup(intro:boolean){
+    this.intro=intro;
+    if(!intro || this.warming || !this.extra || this.floors.size===sections.length)return;
+    this.warming=true;
+    const prepareNext=()=>{
+      this.warming=false;
+      if(!this.intro || !this.extra || document.hidden)return;
+      const key=sections.find(k=>!this.floors.has(k));
+      if(key!==undefined)this.prepare(key);
+      this.warmup(this.intro);
+    };
+    if(typeof requestIdleCallback==="function")requestIdleCallback(prepareNext,{timeout:800});
+    else window.setTimeout(prepareNext,120);
+  }
   constructor(private scene:T.Scene){}
   sync(extra?:ExpansionView,closed:string[]=[],reports=0){
     this.extra=extra;
     this.closed=closed;
     this.reports=reports;
   }
-  update(x:number,t:number,dt:number){
+  update(x:number,t:number,dt:number,searched?:readonly string[]){
     const ex=this.extra;
-    for(const v of this.floors.values())v.group.visible=false;
-    if(!ex)return;
-    for(const key of [0,PSY,BIO,ROOF,CORE]){
-      if(!key || Math.abs(x-key)<32)this.updateFloor(key,ex,t,dt);
+    for(const key of sections){
+      if(ex && (!key || Math.abs(x-key)<32))this.updateFloor(key,ex,t,dt,searched);
+      else this.floors.get(key)?.group.removeFromParent();
     }
   }
-  private updateFloor(key:number,ex:ExpansionView,t:number,dt:number){
-    let v=this.floors.get(key);
-    if(!v){
-      v=build(key);
-      this.scene.add(v.group);
-      this.floors.set(key,v);
-    }
+  private updateFloor(key:number,ex:ExpansionView,t:number,dt:number,searched?:readonly string[]){
+    const v=this.prepare(key);
+    if(!v.group.parent)this.scene.add(v.group);
     v.group.visible=true;
+    for(const [id,{tray,handle,z}] of v.drawers){
+      const open=searched?.includes(id);
+      tray.position.z=T.MathUtils.damp(tray.position.z,z+(open?.34:0),12,dt);
+      handle.material=open?paint(brass):amber;
+    }
     for(const [id,door] of v.shutters){
       const target=this.closed.includes(id)?0:3.86;
-      if(door.userData.label)door.userData.label.visible=ex.disabled!==id;
+      if(door.userData.label)door.userData.label.visible=ex.disabled!==id && !(id==="seal" && ex.core?.operator);
       door.position.y=door.userData.ready?T.MathUtils.damp(door.position.y,target,10,dt):target;
       door.userData.ready=true;
       door.visible=door.position.y<3.8;
     }
     for(const [id,device] of v.devices){
-      const station=stations.find(s=>s.id===id)!;
+      const station=stationIndex.get(id)!;
       if(movable.has(id)){
         const site=stationAt(station,ex);
         device.position.set(site.x,floorY(site.x)+(id==="transceiver"?.34:0),site.z);

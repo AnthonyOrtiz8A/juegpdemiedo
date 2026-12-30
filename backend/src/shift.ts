@@ -1,6 +1,7 @@
-import { BOT_BLACKOUT_DELAY, EXIT_DELAY, HAZARDS, DRAWERS, TIPPABLE, generatorKey, type DrawerItem, type ShiftView } from "../../shared/map.js";
+import { BOT_BLACKOUT_DELAY, EXIT_DELAY, HAZARDS, drawersFor, TIPPABLE, generatorKey, type DrawerItem, type ShiftView } from "../../shared/map.js";
 
-export const JAM_DURATION=8500, JAM_FLICKER_MS=5000, JAM_PULSES=5;
+export const JAM_FLICKER_MS=5000, JAM_PULSES=5;
+export const JAM_DURATION=JAM_FLICKER_MS+10500;
 export function jamPhase(remaining:number){
   if(remaining<=0)return "normal";
   const elapsed=JAM_DURATION-remaining;
@@ -34,7 +35,7 @@ export class Shift {
   slowedUntil=0;
 
   search(index:number):DrawerItem|null {
-    const drawer=DRAWERS[index];
+    const drawer=drawersFor(true)[index];
     if(!drawer || this.searched.includes(drawer.id))return null;
     this.searched.push(drawer.id);
     const slot=this.files.indexOf(index);

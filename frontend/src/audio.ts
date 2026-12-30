@@ -1,4 +1,5 @@
 import { collisionLayout, floorY, hasLineOfSight } from "../../shared/map";
+import {Foley} from "./foley";
 import { clips, type Clip } from "./audioClips";
 import { state } from "./state";
 import type { RoomView } from "./types";
@@ -9,6 +10,10 @@ type Layer = [sound:Clip | Clip[], gain:number, rate?:number, delay?:number];
 
 // Cada fila mezcla una o varias tomas. Las listas anidadas alternan sin repetir.
 const effects = {
+  rage:[["growl",.43,.8],["roar",.95,.9,.14],["snarl",.32,.68,.23]],
+  syringe:[["off",.32,1.25],["fabric",.16,1.18,.06],["on",.16,1.38,.64]],
+  batteryFault:[["relay",.15,1.65],["off",.14,1.54,.085]],
+  drop:[["land",.38,1.48],["clink",.42,1.21],["clink",.2,1.37,.113]],
   glassHit:[["slam",.66,.76],["clink",.48,1.36,.025],["metal",.19,1.58,.09]],
   gateHit:[["slam",.76,.79,.11],["metal",.61,.71,.13],["latch",.26,.84,.23]],
   gateBreak:[["slam",.83,.7,.1],["crash",.78,.82,.14],["metal",.6,.58,.22],["latch",.28,.72,.46]],
@@ -62,6 +67,26 @@ const effects = {
 } satisfies Record<string,Layer[]>;
 type Effect = keyof typeof effects;
 
+const recordings={
+  water:new URL("./corriente.mp3",import.meta.url).href,
+  blast:new URL("./derrumbe.mp3",import.meta.url).href,
+};
+type Recording=keyof typeof recordings;
+const decoded=new Map<Recording,Promise<AudioBuffer|undefined>>();
+function recording(context:AudioContext,name:Recording){
+  let result=decoded.get(name);
+  if(!result){
+    result=fetch(recordings[name]).then(response=>{
+      if(!response.ok)throw Error("HTTP "+response.status);
+      return response.arrayBuffer();
+    }).then(bytes=>context.decodeAudioData(bytes)).catch(()=>{
+      decoded.delete(name);
+      return undefined;
+    });
+    decoded.set(name,result);
+  }
+  return result;
+}
 const url = new URL("./hospital.mp3",import.meta.url).href;
 let ctx:AudioContext | undefined, mix:GainNode, master:GainNode;
 let bank:AudioBuffer | undefined, loading=false, retryAfter=0;
@@ -123,6 +148,7 @@ export function unlockAudio(){
     if(!ctx){
       const context=new AudioContext();
       setup(context);
+      for(const name of Object.keys(recordings) as Recording[])void recording(context,name);
       ctx=context;
       void loadRadio(context).catch(()=>{radio=undefined});
     }
@@ -200,6 +226,8 @@ export function playEffect(sound:Effect,position?:Position){
   }
   const output=position ? spatial(ctx,position,sound) : mix;
   if(!output) return;
+  if(sound==="syringe")new Foley(ctx,output).syringe();
+  if(sound==="batteryFault")new Foley(ctx,output).noise(3200,610,.16,.16,.02,.006,.32);
   const layers:Layer[]=effects[sound];
   for(const [id,level,rate=1,delay] of layers){
     sample(typeof id==="string"?id:take(id),level,rate*(.96+.08*Math.random()),delay,output);
@@ -230,6 +258,32 @@ export function soundStep(now:number,sprint:boolean,crouch:boolean,monster:boole
   if(limp || monster) sample(limp?"rustle":"land",crouch ? .04:.13,limp ? .82:.65,.056,p);
 }
 
+let groan:AudioBufferSourceNode|undefined,voice:OscillatorNode|undefined,nextGroan=0;
+export function injurySound(now:number,enabled:boolean){
+  if(!enabled){
+    if(groan && active.has(groan))groan.stop();
+    voice?.stop();
+    voice=undefined;groan=undefined;nextGroan=0;
+    return;
+  }
+  if(!ctx || !bank || !volume || document.hidden)return;
+  if(!nextGroan)nextGroan=now+3200+Math.random()*3500;
+  if(now<nextGroan)return;
+  nextGroan=now+9500+Math.random()*11000;
+  const throat=ctx.createBiquadFilter();
+  throat.type="bandpass";throat.Q.value=.86;
+  throat.frequency.setValueAtTime(740,ctx.currentTime);
+  throat.frequency.exponentialRampToValueAtTime(335,ctx.currentTime+.72);
+  throat.connect(mix);
+  // Mezcla el jadeo con una vocal breve que pierde tono al exhalar.
+  const pitch=115+Math.random()*45;
+  voice=new Foley(ctx,throat).tone(pitch,pitch*.65,.81,.13,.044,.16,.35,"sawtooth");
+  voice.frequency.setValueAtTime(pitch,ctx.currentTime+.044);
+  voice.frequency.linearRampToValueAtTime(pitch*1.24,ctx.currentTime+.21);
+  voice.frequency.exponentialRampToValueAtTime(pitch*.65,ctx.currentTime+.85);
+  groan=sample("gasp",.77,.69+Math.random()*.18,0,throat);
+}
+
 let pant: AudioBufferSourceNode | undefined;
 export function breathe(now:number,stamina:number,silent:boolean){
   if(silent){
@@ -240,6 +294,48 @@ export function breathe(now:number,stamina:number,silent:boolean){
   if(!ctx || !bank || !volume || stamina>53 || now<nextBreath) return;
   nextBreath=now+900+stamina*9;
   pant=sample(take(pants),.43*(1-stamina/67),1.1-stamina*.003);
+}
+
+// Cada final tiene su propia salida para detener también las colas y las tomas programadas.
+export function cinematicBus(){
+  if(!ctx)return;
+  const context=ctx,bus=context.createGain();
+  let stopped=false;
+  bus.connect(mix);
+  const voices=new Set<AudioScheduledSourceNode>();
+  function track(source:AudioScheduledSourceNode){
+    voices.add(source);
+    source.addEventListener("ended",()=>voices.delete(source),{once:true});
+  }
+  return {
+    fx:new Foley(context,bus,track),
+    async playRecording(name:Recording,level:number,rate=1,loop=false){
+      const start=context.currentTime;
+      const buffer=await recording(context,name);
+      if(stopped || !buffer)return;
+      const offset=(context.currentTime-start)*rate;
+      if(!loop && offset>=buffer.duration)return;
+      const source=context.createBufferSource(),gain=context.createGain();
+      source.buffer=buffer;source.loop=loop;
+      source.playbackRate.value=rate;
+      gain.gain.value=level;
+      source.connect(gain).connect(bus);
+      track(source);
+      source.start(context.currentTime,offset%buffer.duration);
+    },
+    play(id:Clip,level:number,rate=1,delay=0){
+      const src=sample(id,level,rate,delay,bus);
+      if(src)track(src);
+    },
+    stop(){
+      stopped=true;
+      const now=context.currentTime;
+      bus.gain.setTargetAtTime(0,now,.006);
+      for(const source of voices)source.stop(now+.035);
+      voices.clear();
+      setTimeout(()=>bus.disconnect(),60);
+    }
+  };
 }
 
 export function heartbeat(distance:number){

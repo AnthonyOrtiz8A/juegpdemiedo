@@ -1,3 +1,4 @@
+import {pad} from "./padAxes";
 import type { Item } from "./inventory";
 import type { TeamSignal, Obstacle } from "../../shared/map";
 import type { GamePhase, PlayerView, RoomView } from "./types";
@@ -74,8 +75,6 @@ export interface GameState {
   lastSend: number;
   lastFrame: number;
   lastRender: number;
-  smoothedFrame: number;
-  qualityCheckAt: number;
   bobPhase: number;
   signal?: TeamSignal & { until: number };
   signalReady: number;
@@ -117,8 +116,6 @@ export const state: GameState = {
   lastSend: 0,
   lastFrame: 0,
   lastRender: 0,
-  smoothedFrame: 16.7,
-  qualityCheckAt: 0,
   bobPhase: 0,
   signalReady: 0,
   nextBeat: 0,
@@ -137,7 +134,7 @@ export const state: GameState = {
 };
 
 export function isCrouching(): boolean {
-  return state.touchMode === "crouch" || state.keys.has("KeyC") || state.keys.has("ControlLeft") || state.keys.has("ControlRight");
+  return pad.crouch || state.touchMode === "crouch" || state.keys.has("KeyC") || state.keys.has("ControlLeft") || state.keys.has("ControlRight");
 }
 
 export function playing(): boolean {

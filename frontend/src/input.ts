@@ -1,3 +1,4 @@
+import {initPad} from "./gamepad";
 import {options} from "./preferences";
 import {socket, net} from "./network";
 import { $, canvas, isTouch, shell } from "./dom";
@@ -97,6 +98,7 @@ export function initInput(actions: InputActions): void {
     }
     actions.interact();
   };
+  initPad({...actions,interact:()=>interact("Pad")},()=>releaseWheel("Pad"));
   const closeCamera = () => {
     actions.closeTablet();
     if (!isTouch && !state.me?.caught && !document.pointerLockElement) void canvas.requestPointerLock?.()?.catch(()=>{});

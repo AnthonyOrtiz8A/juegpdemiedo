@@ -23,6 +23,7 @@ export function batchHospital(scene: THREE.Scene, first: number): void {
   }
   const unit = new THREE.BoxGeometry();
   const matrix = new THREE.Matrix4();
+  const scale = new THREE.Vector3();
   for (const list of batches.values()) {
     if (list.length < 2) continue;
     const sample = list[0];
@@ -33,11 +34,11 @@ export function batchHospital(scene: THREE.Scene, first: number): void {
       matrix.copy(mesh.matrixWorld);
       if (mesh.geometry instanceof THREE.BoxGeometry) {
         const { width, height, depth } = mesh.geometry.parameters;
-        matrix.scale(new THREE.Vector3(width, height, depth));
+        matrix.scale(scale.set(width,height,depth));
       }
       batch.setMatrixAt(i, matrix);
       mesh.removeFromParent();
-      if (mesh.geometry !== batch.geometry) mesh.geometry.dispose();
+      // Las primitivas pueden seguir en uso en otra planta. No liberar geometría compartida.
     });
     batch.computeBoundingSphere();
     scene.add(batch);

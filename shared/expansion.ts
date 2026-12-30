@@ -8,15 +8,18 @@ export const PSY=56.5, ROOF=88.5, BIO=-72.5, BIO_Z=-20;
 export const CORE=BIO-32;
 export const reactor={id:"reactor",x:CORE,z:BIO_Z-4,name:"Operar núcleo"};
 export const clearance={id:"clearance",x:-43,z:-16.2,name:"Acceso 04"};
+export const CORE_DURATION=60000, CORE_GRACE=10000, CORE_WINDOW=5000;
+export const CORE_GATE_X=BIO-12;
 export interface CoreView {
   digits:string[]; fuses:number; unlocked:boolean;
   operator?:string; name?:string; solo:boolean; remaining:number; drift:number; saved:string[];
+  sealIn:number; failures:number; round:number; required:number; hits:number;
 }
 export const RUN=8, HALF_STAIR=1.35;
 export const flights=[
   {id:"ward",x:36.5,z:-10,dir:1,key:"",from:"Preoperatorio +1",to:"Psiquiatría +2"},
   {id:"sky",x:PSY+12,z:0,dir:1,key:"white",from:"Psiquiatría +2",to:"Azotea +3"},
-  {id:"seal",x:BIO-12,z:BIO_Z,dir:-1,key:"protocol",from:"Contención −3",to:"Sector −4"},
+  {id:"seal",x:CORE_GATE_X,z:BIO_Z,dir:-1,key:"protocol",from:"Contención −3",to:"Sector −4"},
   {id:"deep",x:-52.5,z:BIO_Z,dir:-1,key:"red",from:"Laboratorio −2",to:"Contención −3"}
 ];
 export function stairAt(x:number){
@@ -120,7 +123,7 @@ export const gates=[
 const walls:Obstacle[]=[];
 function wall(id:string,x:number,z:number,w:number,d:number,kind:Obstacle["kind"]="wall"){
   if(zone(x)===BIO || zone(x)===CORE)z+=BIO_Z;
-  walls.push({id,x,z,w,d,kind,vault:false,hide:null});
+  walls.push({id,x,z,w,d,kind,vault:kind==="bed",hide:kind==="bed"?"bed":null});
 }
 for(const x of [PSY,ROOF,BIO,CORE]){
   const end=x===BIO?DRAIN_END:-24;
@@ -140,7 +143,10 @@ for(const s of [-1,1]){
   for(const z of [2,-7,-16]){
     wall("partition"+s+z,PSY+s*3,z+2.85,.2,3.3);
     wall("partition2"+s+z,PSY+s*3,z-2.85,.2,3.3);
-    wall("cot"+s+z,PSY+s*9,z+1.7,3,1.4,"bed");
+    const archive=s===1 && z===-16;
+    wall("cot"+s+z,PSY+s*9,z+(archive?1.32:1.7),3,1.4,"bed");
+    // En el archivo dejamos libre el frente de las estanterías y el expediente.
+    wall("psy-drawer-"+s+"-"+z,PSY+s*(archive?10.4:6.7),archive?-18.98:z-4,1.42,.62,"drawer");
   }
   for(const z of [-2.5,-11.5])wall("padded"+s+z,PSY+s*7.5,z,9,.22);
   wall("archive"+s,PSY+s*3,-22.25,.2,3.5);

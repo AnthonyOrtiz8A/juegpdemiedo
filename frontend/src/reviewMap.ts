@@ -1,6 +1,6 @@
 import { airParts, DRAIN_END, stationHeight, centralZ, CORE, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, flights, gates, stations } from "../../shared/expansion";
 import {
-  BASE_EDGE, BOUNDS, DOORS, DRAWERS, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
+  BASE_EDGE, BOUNDS, DOORS, drawersFor, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
   PANEL, PICKUP_LABELS, RISE, SECURITY_CAMERAS, SERVICE_STAIRS, SPAWN_POINTS, STAIRS, WEST_EDGE,
   collisionLayout, floorY, hasLineOfSight, pickupHeight, resolveMove, dealLoot, stationAt, roomName, yawTo,
   type CameraPoint, type Obstacle, type Point
@@ -56,13 +56,13 @@ export function makeReview(extended:boolean, random=Math.random){
   for(const p of pickups)add(p,"Objeto",PICKUP_LABELS[p.kind],p.id,pickupHeight(p.kind));
   for(const d of DOORS)if(!d.id.startsWith("down-"))add(d,"Sala",roomName(d),d.id);
   for(const camera of SECURITY_CAMERAS)markers.push({...camera,camera,type:"Cámara",name:camera.label});
-  for(const d of DRAWERS)add(d,"Cajón","Cajón",d.id,.8);
+  for(const d of drawersFor(extended))add(d,"Cajón","Cajón",d.id,.8);
   for(const o of openLayout)if(o.hide)add(o,"Escondite",o.hide==="bed"?"Cama":"Armario",o.id,.75);
   return {extended,sites:loot.sites,floors,markers,pickups,closed,openLayout,closedLayout};
 }
 
 // Encuentra un punto libre desde el que se vea el objeto, incluso junto a una pared.
-export function inspectPose(p:Marker,layout:Obstacle[]){
+export function inspectPose(p:Marker,layout:Obstacle[],reach?:number){
   if(p.camera)return {...p.camera,eye:p.camera.height??3.24};
   const n=floorOf(p.x);
   const central=p.id==="central" || airParts.some(part=>part.mount===p.id);
@@ -71,7 +71,7 @@ export function inspectPose(p:Marker,layout:Obstacle[]){
   // Acercarse desde el pasillo central evita colocar la cámara entre los libros.
   const shelf=p.x>PSY+3 && p.x<PSY+12 && p.z>=-20.5 && p.z<=-11.5;
   const start=central || (shelf && p.z>-16)?Math.PI:p.type==="Sala"?-Math.sign(p.x)*Math.PI/2:0;
-  for(const r of [distance,1.4,.85]){
+  for(const r of [reach??distance,1.4,.85]){
     for(let i=0;i<16;i++){
       const angle=start+i*Math.PI/8;
       const x=p.x+Math.sin(angle)*r,z=p.z+Math.cos(angle)*r;

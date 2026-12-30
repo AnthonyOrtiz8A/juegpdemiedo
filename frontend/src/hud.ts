@@ -1,3 +1,4 @@
+import {pad} from "./padAxes";
 import { REVIEW_CODE } from "../../shared/room";
 import { GATE_HITS, GATE_HIT_MS } from "../../shared/intro";
 import { coreHint } from "./protocol";
@@ -65,6 +66,13 @@ export function setPauseOverlay(paused: boolean): void {
   $("#pause-overlay").hidden = !paused;
   if (!paused) return;
   const practice = state.room?.practice;
+  $("#test-tools").hidden=!state.room?.review;
+  $("#pause-tip").hidden=!!state.room?.review;
+  if(state.room?.review){
+    setText($("#pause-title"),"PRUEBAS · 35699");
+    setText($("#pause-note"),"Partida privada en pausa · Celador inmóvil · Sin logros");
+    return;
+  }
   setText($("#pause-title"), practice ? "EN PAUSA" : "MENÚ DE PARTIDA");
   setText($("#pause-note"), practice ? "Práctica · " + PRACTICE_LEVELS[practice].label + " · El tiempo se ha detenido." : (state.room?.botDifficulty?"Todos contra el bot · "+PRACTICE_LEVELS[state.room.botDifficulty].label+" · ":"")+"La partida en línea sigue en curso.");
   setText($("#pause-tip"), state.me?.role==="monster"
@@ -129,7 +137,8 @@ export function setEndScreen(phase: GamePhase, message: string, report: TurnRepo
     group.append(term,count);
     stats.append(group);
   }
-  $("#replay").hidden = !state.room?.practice;
+  $("#replay").hidden = !state.room?.practice || !!state.room.review;
+  setText($("#return-lobby"), state.room?.review?"VOLVER AL VISOR":"VOLVER A LA SALA");
   setText($("#replay"), win ? "JUGAR DE NUEVO" : "REINTENTAR");
   $("#end-screen").hidden = false;
 }
@@ -283,10 +292,12 @@ export function updateStatus(me: PlayerView, room: RoomView): void {
 export function updateInteractionPrompt(target: InteractionTarget | null): void {
   const prompt = $("#interaction-prompt");
   prompt.hidden = !target;
-  prompt.classList.toggle("far", Boolean(target && !target.reachable));
   if (target) {
-    $("#interaction-key").textContent = isTouch ? ({ SPACE: "↑", Q: "ATAQUE", E: "MANO" } as const)[target.action] : target.action === "SPACE" ? "ESPACIO" : target.action === "Q" ? "Q" : "E";
-    setText($("#interaction-label"), target.reachable ? target.label : `${target.label} · ${target.distance.toFixed(1)} m`);
+    const hint = pad.active
+      ? (pad.playStation ? {SPACE:"✕",Q:"R2",E:"□"} : {SPACE:"A",Q:"RT",E:"X"})[target.action]
+      : isTouch ? ({ SPACE: "↑", Q: "ATAQUE", E: "MANO" } as const)[target.action] : target.action === "SPACE" ? "ESPACIO" : target.action === "Q" ? "Q" : "E";
+    setText($("#interaction-key"),hint);
+    setText($("#interaction-label"), target.label);
   }
   $<HTMLButtonElement>("#interact-button").classList.toggle("contextual", Boolean(target?.reachable && target.action === "E"));
   $<HTMLButtonElement>("#vault-button").classList.toggle("contextual", Boolean(target?.reachable && target.action === "SPACE"));

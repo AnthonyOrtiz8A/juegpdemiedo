@@ -1,15 +1,19 @@
 import { $, app, isTouch, shell } from "./dom";
 import { resetInput, releasePointerLock } from "./input";
 import { state } from "./state";
+import { reviewRandom } from "../../shared/room";
 import { cargoParts } from "../../shared/expansion";
+import {pad} from "./padAxes";
+import {soundStep,unlockAudio} from "./audio";
 import { BOUNDS, MONSTER_SPAWN, SPEED, emptyParts, floorY, resolveMove, type Point } from "../../shared/map";
 import { floorNumber, floorOf, inspectPose, makeReview, type Marker } from "./reviewMap";
 import { createPlan } from "./reviewPlan";
 import type { HospitalScene } from "./scene";
+import { initEndingReview } from "./reviewEndings";
 import "./review.css";
 
 // La revisión comparte la cámara y los mandos. No crea jugadores ni una sala.
-export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
+export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void,test:(extended:boolean,seed:number,pose:Point & {yaw:number;pitch:number})=>void){
   const root=document.createElement("section");
   root.id="review";
   root.setAttribute("aria-label","Modo desarrollador");
@@ -19,6 +23,8 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
       <select id="review-mode" aria-label="Mapa"><option value="original">Original</option><option value="extended">Con extensiones</option></select>
       <select id="review-level" aria-label="Ir al piso"></select>
       <button id="review-map" title="Plano y búsqueda (M)">Plano y objetos</button>
+      <button id="review-test" title="Partida privada sin logros (T · ✕ / A)">Probar partida</button>
+      <button id="review-endings" title="Finales (C · □ / X)">Finales</button>
       <button id="review-leave">Salir</button>
     </header>
     <output id="review-target"></output>
@@ -40,12 +46,18 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
   const plan=find<HTMLDialogElement>("plan"), target=find<HTMLElement>("target"), stats=find<HTMLElement>("stats");
   const {keys,joy,pos}=state;
   const previous={...pos,yaw:state.yaw,pitch:state.pitch};
-  let model=makeReview(extended),doors=true,ghost=false,light=true,eye=1.62,speed=2;
+  let seed=0;
+  function generate(mode:boolean){
+    seed=Math.floor(Math.random()*4294967296);
+    return makeReview(mode,reviewRandom(seed));
+  }
+  let model=generate(extended),doors=true,ghost=false,light=true,eye=1.62,speed=2;
   let lastRead=-Infinity, frames=0;
   const layout=()=>doors?model.openLayout:model.closedLayout;
   const allDoors=()=>doors?[]:model.closed;
   const pressed=(id:string,value:boolean)=>find(id).setAttribute("aria-pressed",String(value));
 
+  unlockAudio();
   releasePointerLock();
   (document.activeElement as HTMLElement)?.blur();
   shell.classList.add("reviewing");
@@ -63,7 +75,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     scene.setExitOpen(doors);
     scene.setPanel(doors?{lever:1,cable:1,switch:3}:emptyParts());
     scene.syncArchitecture(model.extended?{
-      core:{digits:["00","00","00"],fuses:2,unlocked:false,solo:false,remaining:0,drift:0,saved:[]},
+      core:{digits:["00","00","00"],fuses:2,unlocked:false,solo:false,remaining:0,drift:0,saved:[],sealIn:0,failures:0,round:0,required:0,hits:0},
       sites:model.sites,done:doors?["cutters","pump","chains","sluice","vault",...cargoParts.map(p=>p.mount)]:[],drainIn:doors?0:-1,turnIn:-1,turning:0,heliIn:doors?0:-1,disabled:"",repairIn:0,cooldown:0
     }:undefined,closed,4);
     find("doors").textContent=doors?"Cerrar puertas":"Abrir puertas";
@@ -110,7 +122,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     goFloor(0);
   }
   mode.onchange=()=>{
-    model=makeReview(mode.value==="extended");
+    model=generate(mode.value==="extended");
     mode.blur();
     load();
   };
@@ -118,7 +130,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
   function showMap(){
     resetInput();
     createPlan(plan,model,layout(),pos,state.yaw,jump,()=>{
-      model=makeReview(model.extended);
+      model=generate(model.extended);
       refreshLoot();
       syncDoors();
       clearTarget();
@@ -128,7 +140,9 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     lastRead=-Infinity;
     frames=0;
   }
+  const endings=initEndingReview(root,find("endings"));
   find("map").onclick=showMap;
+  find("test").onclick=()=>test(model.extended,seed,{...pos,yaw:state.yaw,pitch:state.pitch});
   find("leave").onclick=exit;
   find("doors").onclick=()=>{
     doors=!doors;
@@ -147,9 +161,10 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     }
     updateControls();
   };
-  const shortcuts:Record<string,string>={KeyF:"light",KeyP:"doors",KeyN:"ghost",KeyM:"map"};
+  const shortcuts:Record<string,string>={KeyT:"test",KeyF:"light",KeyP:"doors",KeyN:"ghost",KeyM:"map",KeyC:"endings"};
   function keyDown(e:KeyboardEvent){
     if(e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement)return;
+    if(endings.dialog.open)return;
     if(plan.open){
       if(e.code==="KeyM" && !e.repeat)plan.close();
       return;
@@ -168,15 +183,16 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
 
   function update(now:number,dt:number){
     if(dt<=0)return;
-    const forward=Number(keys.has("KeyW")||keys.has("ArrowUp"))-Number(keys.has("KeyS")||keys.has("ArrowDown"))-joy.y;
-    const right=Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"))+joy.x;
+    const forward=Number(keys.has("KeyW")||keys.has("ArrowUp"))-Number(keys.has("KeyS")||keys.has("ArrowDown"))-joy.y-pad.y;
+    const right=Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"))+joy.x+pad.x;
     const len=Math.hypot(forward,right);
     if(len>.05){
       clearTarget();
-      const sprint=keys.has("ShiftLeft") || keys.has("ShiftRight");
+      const sprint=pad.sprint || keys.has("ShiftLeft") || keys.has("ShiftRight");
       const distance=SPEED.walk*(sprint?4:speed)*dt/Math.max(1,len);
       const cos=Math.cos(state.yaw),sin=Math.sin(state.yaw);
       // Pasos cortos para poder revisar el grosor de paredes a velocidad alta.
+      const oldX=pos.x,oldZ=pos.z;
       const steps=Math.ceil(distance/.18);
       for(let i=0;i<steps;i++){
         const x=pos.x+(cos*right-sin*forward)*distance/steps;
@@ -187,6 +203,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
           pos.z=Math.max(Math.min(bottom.top,BOUNDS.minZ),Math.min(BOUNDS.maxZ,z));
         }else Object.assign(pos,resolveMove(x,z,false,layout()));
       }
+      if(!ghost && (pos.x!==oldX || pos.z!==oldZ))soundStep(now,sprint,false,false,false);
       const n=String(floorOf(pos.x));
       if(level.value!==n)level.value=n;
     }
@@ -200,6 +217,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
   }
   function stop(){
     window.removeEventListener("keydown",keyDown);
+    endings.stop();
     plan.close();
     root.remove();
     shell.classList.remove("reviewing");
@@ -213,5 +231,5 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     scene.setExitOpen(false);
     scene.setTitleMode(true);
   }
-  return {update,stop,plan};
+  return {update,stop,plan,endings:endings.dialog};
 }

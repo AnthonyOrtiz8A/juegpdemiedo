@@ -14,6 +14,11 @@
   padding:0 14px; cursor:pointer; color:var(--ink);
   font:inherit; background:#111a17f5; pointer-events:auto; touch-action:manipulation;
 }
+#test-tools:not([hidden]) { display:grid; gap:7px; margin:0 0 14px; color:#e4eee6; font:700 17px/1.1 var(--display) }
+#test-tools div { display:flex; gap:6px; margin-bottom:5px }
+#test-tools :is(select,button) { border:1px solid #48544e; min-height:40px; padding:0 10px; color:inherit; background:#111a17; font:inherit; cursor:pointer }
+#test-tools select { flex:1; min-width:0 }
+#test-tools div button, #review #review-test { color:#190f09; background:#f09a61; border-color:#f09a61 }
 #review select { padding-right:5px }
 #review button[aria-pressed=true] { color:var(--hot); border-color:var(--ember); background:#30211a }
 #review :is(#review-map,#review-close) { color:#160f0b; background:var(--hot); border-color:var(--hot) }
@@ -102,4 +107,25 @@
   .review-key { flex-wrap:nowrap;overflow-x:auto; flex:none;touch-action:pan-x }
   #review-plan .review-key button {flex:none}
   #review > header b { display:none }
+}
+
+#review > header { flex-wrap:wrap }
+#review-cinema {
+  margin:auto; width:min(440px,95vw); max-height:94dvh; padding:16px;
+  pointer-events:auto; background:#101915; color:var(--ink); border:1px solid #617066;
+}
+#review-cinema::backdrop { background:#030705cb }
+#review-cinema h2 { margin:0 0 12px; font-size:26px; text-transform:uppercase }
+#review-cinema label { display:grid; min-width:0; gap:5px }
+#review-cinema select { width:100%; min-width:0 }
+.cinema-cast:not([hidden]),.cinema-actions { display:flex; gap:10px; margin-top:12px }
+.cinema-cast label,.cinema-actions button { flex:1 }
+#review-cinema p { margin:12px 0; font:12px/1.4 var(--mono); color:#b5c4ba }
+#review #cinema-play { background:var(--hot); color:#170f0b; border-color:var(--hot) }
+dialog#last-turn { margin:0; width:100%; height:100%; max-width:none; max-height:none; padding:0; border:0 }
+dialog#last-turn button:last-child { left:16px; right:auto }
+@media (max-height:390px) {
+  #review-cinema { padding:10px }
+  #review-cinema h2 { font-size:20px; margin-bottom:6px }
+  #review-cinema p { margin:6px 0 }
 }

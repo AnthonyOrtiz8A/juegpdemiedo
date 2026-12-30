@@ -22,7 +22,7 @@ const needle=panel.querySelector<HTMLElement>(".duel-track i")!;
 const help=panel.querySelector("small")!;
 let start=0,pressed=-1,paused=false,finished=false;
 const beatAt=(ms:number)=>Math.max(0,Math.floor((ms-beatTime(0)+PERIOD/2)/PERIOD));
-function press(){
+export function pressBeat(){
   const d=state.room?.duel;
   if(!d || state.paused || paused || finished)return;
   const ms=performance.now()-start,beat=beatAt(ms);
@@ -36,7 +36,7 @@ window.addEventListener("pointerdown",e=>{
   if(!state.room?.duel || state.paused || paused || e.button!==0 || !e.isPrimary)return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  press();
+  pressBeat();
 },true);
 window.addEventListener("keydown",e=>{
   if(!state.room?.duel || state.paused || e.code==="Escape")return;
@@ -44,7 +44,9 @@ window.addEventListener("keydown",e=>{
   if(e.ctrlKey || e.altKey || e.metaKey)return;
   e.preventDefault();
 },true);
-socket.on("duel:sync",(ack:()=>void)=>ack());
+export function initDuel(){
+  socket.on("duel:sync",(ack:()=>void)=>ack());
+}
 
 export function syncDuel(d:DuelView|undefined,fresh:boolean,freeze=false){
   if(!d){
@@ -60,7 +62,7 @@ export function syncDuel(d:DuelView|undefined,fresh:boolean,freeze=false){
     shell.classList.add("in-duel");
     title.textContent=state.me?.role==="monster"?"ATRAPA AL HUMANO":"EMPUJA AL MONSTRUO";
     if(d.doubled) title.textContent+=" · HUMANO ×2";
-    help.textContent=(isTouch?"TOCA LA PANTALLA":"CLIC IZQUIERDO")+" AL CRUZAR EL CENTRO";
+    help.textContent=(shell.classList.contains("pad-active")?"A / ✕":isTouch?"TOCA LA PANTALLA":"CLIC IZQUIERDO")+" AL CRUZAR EL CENTRO";
     playEffect("breath");
   }
   if(paused || freeze || Math.abs(performance.now()-start-d.elapsed)>400)

@@ -58,6 +58,7 @@ export interface RoomView {
   code: string;
   phase: GamePhase;
   hostId: string;
+  review?:boolean;
   practice?: Difficulty;
   botDifficulty?: Difficulty;
   introMs?: number;

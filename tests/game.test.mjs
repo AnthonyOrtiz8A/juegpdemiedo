@@ -1,5 +1,5 @@
 import { Expansion } from "../backend/src/expansion.ts";
-import { DRAIN_MS, TURN_MS, humidityOut, pumpParts, safeClues, sluiceWheels, documents, airParts, flights, RUN, BIO_Z, stations, BIO, PSY, PAD, DRAIN, zone } from "../shared/expansion.ts";
+import { DRAIN_MS, TURN_MS, humidityOut, pumpParts, safeClues, sluiceWheels, documents, airParts, flights, RUN, BIO_Z, stations, BIO, PSY, ROOF, PAD, DRAIN, zone } from "../shared/expansion.ts";
 import { GATE_HITS, GATE_HIT_MS, GLASS_MS } from "../shared/intro.ts";
 import { duelView } from "../frontend/src/duelScene.ts";
 import { Duel } from "../backend/src/duel.ts";
@@ -14,7 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { io } from "socket.io-client";
 import {Shift,jamPhase,JAM_DURATION} from "../backend/src/shift.ts";
-import { dealLoot,stationAt,doorKey, PASSAGES, CARTS, LAB_GATE, LAB, TIPPABLE, generatorKey, DRAWER_FLIGHT_MS, drawerDrop, DRAWERS, SERVICE_STAIRS, rollLoot, LOCKS, SECURITY_CAMERAS, RESPAWN_POINTS, PANEL, SCARE_MS, wardAt, emptyParts, installParts, powered, collisionLayout, DOORS, STAIRS, floorY, RISE, findVault, hasLineOfSight, resolveMove, SPAWN_POINTS, MONSTER_SPAWN, PICKUP_SPAWNS, EXIT_POINT } from "../shared/map.ts";
+import { dealLoot,stationAt,doorKey, PASSAGES, CARTS, LAB_GATE, LAB, TIPPABLE, generatorKey, DRAWER_FLIGHT_MS, drawerDrop, DRAWERS, drawersFor, nearestHideSpot, SERVICE_STAIRS, rollLoot, LOCKS, SECURITY_CAMERAS, RESPAWN_POINTS, PANEL, SCARE_MS, wardAt, emptyParts, installParts, powered, collisionLayout, DOORS, STAIRS, floorY, RISE, findVault, hasLineOfSight, resolveMove, SPAWN_POINTS, MONSTER_SPAWN, PICKUP_SPAWNS, EXIT_POINT } from "../shared/map.ts";
 import { ownedItems, itemAction } from "../frontend/src/inventory.ts";
 import { PracticeHunter } from "../backend/src/practice.ts";
 
@@ -216,7 +216,7 @@ test("La linterna mantiene el bloqueo sin intervalos de inmunidad",()=>{
 test("Cajones · las piezas caen en suelo libre delante del mueble en ambos mapas",()=>{
   for(const extended of [false,true]){
     const layout=collisionLayout(DOORS.map(d=>d.id),[],extended);
-    for(const [i,d] of DRAWERS.entries()){
+    for(const [i,d] of drawersFor(extended).entries()){
       const {x,z}=drawerDrop(i);
       assert.deepEqual(resolveMove(x,z,false,layout),{x,z},d.id);
       assert.ok(hasLineOfSight(d.x,d.z,x,z,d.id,layout),d.id);
@@ -373,6 +373,52 @@ async function waitFor(check,timeout=3000) {
   assert.fail(check.toString());
 }
 
+test("Prueba admin · aislamiento, objetos y acciones reales de las cuatro salidas",async t=>{
+  const {reviewRandom}=await import("../shared/room.ts");
+  const {inspectPose}=await import("../frontend/src/reviewMap.ts");
+  const connect=()=>io("http://localhost:3001",{forceNew:true,reconnection:false});
+  const a=connect(),b=connect();
+  t.after(()=>{a.disconnect();b.disconnect()});
+  let room;
+  a.on("room:update",r=>room=r);
+  const ack=(event,...args)=>a.timeout(2000).emitWithAck(event,...args);
+  await Promise.all([once(a,"connect"),once(b,"connect")]);
+  const {code}=await ack("room:create",{name:"Admin",mode:"extended",review:true,seed:321});
+  await waitFor(()=>room?.review && room.phase==="playing");
+  assert.equal((await b.timeout(2000).emitWithAck("room:join",{code})).ok,false);
+  const loot=dealLoot(true,reviewRandom(321));
+  assert.deepEqual(room.extra.sites,loot.sites);
+  const jump=async (p,route)=>{
+    a.emit("practice:pause",true);
+    const pose=inspectPose({...p,type:"Destino"},collisionLayout(room.closed,[],true),1.45);
+    const result=await ack("review:move",{pose,route});
+    assert.ok(result.ok,result.message);
+    a.emit("practice:pause",false);
+  };
+  const item=loot.items.find(p=>p.kind==="lever");
+  await jump(item);
+  assert.ok((await ack("action:collect",item.id)).ok);
+  await jump(PANEL);
+  assert.ok(!room.pickups.some(p=>p.id===item.id));
+  for(const [route,id,kind] of [["main","keypad","generator"],["air","console","dispatch"],["drain","wheel-0","extension"],["core","reactor","accept"]]){
+    await jump(stations.find(s=>s.id===id),route);
+    const target=route==="drain"?id:generatorKey(room.shift.notes,route==="air"?!room.shift.reverse:room.shift.reverse);
+    const result=await ack("action:shift",{kind,target});
+    assert.ok(result.ok,route+" · "+result.message);
+  }
+  assert.ok((await ack("review:leave")).ok);
+  await ack("room:create",{review:true,mode:"original"});
+  await waitFor(()=>room.review && room.mode==="original");
+  await jump(PANEL,"main");
+  const target=generatorKey(room.shift.notes,room.shift.reverse);
+  assert.ok((await ack("action:shift",{kind:"generator",target})).ok);
+  assert.ok((await ack("review:leave")).ok);
+  await ack("room:create",{solo:true});
+  await ack("game:start",{level:"calm"});
+  a.emit("practice:pause",true);
+  assert.equal((await ack("review:move",{pose:{x:0,z:0,yaw:0},route:"main"})).ok,false);
+});
+
 test("Directorio · solo muestra salas multijugador disponibles y actualiza el aforo",async t=>{
   const clients=Array.from({length:4},()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
   t.after(()=>clients.forEach(c=>c.disconnect()));
@@ -394,13 +440,38 @@ test("Directorio · solo muestra salas multijugador disponibles y actualiza el a
   await waitFor(()=>!publicRoom());
 });
 
+test("Psiquiatría · seis cajones y seis camas utilizables solo en extensiones",()=>{
+  const layout=collisionLayout([],[],true);
+  const beds=layout.filter(o=>o.kind==="bed" && zone(o.x)===PSY);
+  assert.equal(beds.length,6);
+  for(const bed of beds){
+    assert.equal(bed.hide,"bed");
+    assert.equal(nearestHideSpot(bed.x,bed.z,2.2,undefined,layout),bed);
+    for(const side of [-1,1]){
+      const z=bed.z+side*1.4;
+      assert.equal(nearestHideSpot(bed.x,z,1.6,bed.id,layout),bed);
+      assert.equal(findVault(bed.x,z,side===1?0:Math.PI,layout)?.obstacle,bed);
+    }
+  }
+  const shift=new Shift();
+  const drawers=drawersFor(true);
+  assert.equal(drawers.length,drawersFor(false).length+6);
+  for(let i=DRAWERS.length;i<drawers.length;i++){
+    assert.ok(layout.some(o=>o.id===drawers[i].id && o.kind==="drawer"));
+    assert.ok(["medkit","flare"].includes(shift.search(i)));
+    assert.equal(shift.search(i),null);
+  }
+  assert.ok(!collisionLayout([]).some(o=>zone(o.x)===PSY));
+});
+
 test("El apagón alterna durante cinco segundos antes del corte continuo",()=>{
   const phase=ms=>jamPhase(JAM_DURATION-ms);
   assert.deepEqual(Array.from({length:11},(_,i)=>phase(i*455)),Array.from({length:11},(_,i)=>i%2?"dark":"lit"));
   assert.equal(phase(4999),"lit");
   assert.equal(phase(5000),"off");
-  assert.equal(phase(8499),"off");
-  assert.equal(phase(8500),"normal");
+  assert.equal(phase(8500),"off");
+  assert.equal(phase(15499),"off");
+  assert.equal(phase(15500),"normal");
 });
 
 test("Una sala admite más de seis personas y solo el anfitrión elige al monstruo", async t => {
@@ -459,7 +530,7 @@ test("Diario · objetos por uso, rastreo privado y recarga",async t=>{
   assert.ok(rooms[2].trace.cooldown>28000);
 });
 
-test("Tres jugadores comparten botiquín, ruido, linterna y ataque", { timeout: 48000 }, async t => {
+test("Tres jugadores comparten botiquín, ruido, linterna y ataque", { timeout: 55000 }, async t => {
   const clients = Array.from({ length: 3 }, () => io("http://localhost:3001", { forceNew: true, reconnection: false }));
   t.after(() => clients.forEach(c => c.disconnect()));
   await Promise.all(clients.map(c => once(c, "connect")));
@@ -552,7 +623,7 @@ test("Tres jugadores comparten botiquín, ruido, linterna y ataque", { timeout: 
   assert.ok(room.flashlightDisabled && !room.monsterStunned);
   assert.ok((await monster.timeout(2000).emitWithAck("monster:dash")).ok);
   await waitFor(()=>room.monsterDashReadyIn>15000);
-  await waitFor(()=>!room.flashlightJammed && room.monsterStunned,4500);
+  await waitFor(()=>!room.flashlightJammed && room.monsterStunned,11500);
   assert.equal((await jam()).ok,false);
   state(a,0,-13.5,false);
   await waitFor(()=>!room.monsterStunned);
@@ -1440,18 +1511,44 @@ test("Núcleo · solo o cooperativo, pausas, plazos y sacrificio en vano",async(
     assert.ok(core.act("balance","",p,true,layout,1,4000));
     assert.ok(core.act("balance","",{...p,id:"b"},true,layout,1,12000));
     core.resume(9000);
-    assert.equal(core.end,mode==="solo"?72000:102000);
-    if(mode==="fail"){assert.equal(core.outcome(26000),"failed");continue;}
+    assert.equal(core.end,72000);
+    assert.equal(core.sealAt,22000);
+    assert.equal(core.view(13000,false).sealIn,9000);
+    assert.ok(core.act("balance","1",p,true,layout,1,21999));
+    core.sealed=true;
+    assert.ok(core.act("balance","1",{...p,x:BIO},true,layout,1,22000));
+    if(mode==="fail"){
+      core.saved.add("b");
+      assert.equal(core.outcome(core.drift),undefined);
+      assert.equal(core.failures,1);
+      assert.equal(core.outcome(core.drift),"overload");
+      assert.equal(core.failures,2);
+      assert.ok(core.saved.has("b"));
+      continue;
+    }
     if(mode==="team")core.saved.add("b");
-    for(let now=22000;now<core.end;now+=10000){
-      assert.equal(core.outcome(now),undefined);
-      assert.equal(core.act("balance","",p,true,layout,1,now),"");
+    if(mode==="solo")assert.equal(core.outcome(core.drift),undefined);
+    while(core.drift<=core.end){
+      const start=core.drift-5000,round=core.round;
+      assert.equal(core.outcome(start),undefined);
+      for(let i=0;i<core.required && round===core.round;i++){
+        const helper=mode==="team"?{...p,id:"helper"+i}:p;
+        const time=start+(mode==="team"?0:i*800);
+        assert.equal(core.act("balance",String(round),helper,true,layout,1,time),"");
+        assert.ok(core.act("balance",String(round),helper,true,layout,1,time));
+      }
+      assert.equal(core.round,round+1);
     }
     assert.equal(core.outcome(core.end),mode==="vain"?"vain":"success");
+    const first=core.respawn(),second=core.respawn();
+    assert.equal(zone(first.x),ROOF);
+    assert.equal(zone(second.x),BIO);
+    assert.deepEqual(core.respawn(),first);
+    for(const pos of [first,second])assert.deepEqual(resolveMove(pos.x,pos.z,false,layout),pos);
   }
 });
 
-test("Núcleo · partida completa con evacuación y victoria del operador",{timeout:210000},async t=>{
+for(const leave of [false,true])test(leave?"Núcleo · sin operadores solo sobreviven los evacuados":"Núcleo · partida completa con evacuación y victoria del operador",{timeout:120000},async t=>{
   const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false,
     auth:{profile:crypto.getRandomValues(new Uint8Array(32)).reduce((s,n)=>s+n.toString(16).padStart(2,"0"),"")}}));
   t.after(()=>clients.forEach(c=>c.disconnect()));
@@ -1494,18 +1591,74 @@ test("Núcleo · partida completa con evacuación y victoria del operador",{time
   const win=once(a,"game:end");
   assert.ok((await act("accept")).ok);
   await waitFor(()=>room.extra.core.operator===a.id);
-  assert.ok(room.rageIn>85000);
+  assert.ok(room.rageIn>55000 && room.rageIn<=60000);
+  assert.ok(room.extra.core.sealIn>0 && !room.closed.includes("seal"));
+  if(leave)await go({x:BIO-10,z:BIO_Z});
   await go(EXIT_POINT,b);
   await waitFor(()=>room.extra.core.saved.includes(b.id));
-  while(room.phase==="playing"){
-    if(room.extra.core.drift<5000 && room.extra.core.remaining>1200)assert.ok((await act("balance")).ok);
-    await delay(400);
+  if(leave){
+    await waitFor(()=>room.extra.core.failures===1,16500);
+    assert.equal(room.phase,"playing");
+    assert.ok(room.closed.includes("seal"));
+    await waitFor(()=>room.phase==="won",11000);
+    const [event]=await win;
+    assert.equal(event.finale.result,"overload");
+    assert.deepEqual(event.finale.winners,[]);
+    assert.deepEqual(event.finale.saved,[b.id]);
+    assert.equal(room.players.find(p=>p.id===a.id).lives,0);
+    assert.ok(!op.includes("look:coat") && saved.includes("badge:escape"));
+    return;
   }
+  await waitFor(()=>room.phase==="won",12000);
   const [result]=await win;
+  assert.ok(room.closed.includes("seal"));
+  assert.ok(room.extra.core.remaining>40000);
+  assert.deepEqual(result.finale.winners,[a.id]);
   assert.equal(result.phase,"won");
   assert.equal(result.finale.operator,a.id);
+  assert.equal(result.route,"core");
+  assert.deepEqual(result.evacuees.map(p=>p.id),[b.id]);
   assert.ok(op.includes("look:coat") && op.includes("badge:sacrifice"));
   assert.ok(saved.includes("badge:memory"));
+});
+
+test("Psiquiatría · registrar, recoger, esconderse y salir en una sala", {timeout:45000},async t=>{
+  const [p,m]=[0,1].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
+  t.after(()=>{p.disconnect();m.disconnect();});
+  await Promise.all([once(p,"connect"),once(m,"connect")]);
+  const ack=(event,...args)=>p.timeout(3000).emitWithAck(event,...args);
+  let room;
+  p.on("room:update",r=>room=r);
+  const {code}=await ack("room:create",{mode:"extended",name:"Turno"});
+  await m.timeout(3000).emitWithAck("room:join",{code});
+  await ack("game:start",{monsterId:m.id});
+  await waitFor(()=>room?.phase==="playing");
+  const me=()=>room.players.find(a=>a.id===p.id);
+  const go=goal=>{
+    const locked=room.closed.filter(id=>!DOORS.some(d=>d.id===id) ||
+      (doorKey(id,true) && !room.cards.includes(doorKey(id,true))));
+    return navigate(p,()=>room,goal,collisionLayout(locked,[],true));
+  };
+  for(const id of ["access-yellow","access-a"]){
+    await go(room.pickups.find(item=>item.id===id));
+    assert.ok((await ack("action:collect",id)).ok);
+    await waitFor(()=>!room.pickups.some(item=>item.id===id));
+  }
+  const drawer=drawersFor(true)[DRAWERS.length];
+  const drop=drawerDrop(DRAWERS.length);
+  await go(drop);
+  assert.ok((await ack("action:shift",{kind:"search",target:drawer.id})).ok);
+  await waitFor(()=>room.pickups.some(item=>item.id===drop.id && !item.flightMs));
+  assert.ok((await ack("action:collect",drop.id)).ok);
+  const bed=collisionLayout([],[],true).find(o=>o.kind==="bed" && zone(o.x)===PSY);
+  await go({x:bed.x,z:bed.z-1.4});
+  const {x,z}=me();
+  assert.ok((await ack("action:hide",bed.id)).ok);
+  await waitFor(()=>me().hidden);
+  assert.equal(me().hideKind,"bed");
+  assert.ok((await ack("action:hide",null)).ok);
+  await waitFor(()=>!me().hidden);
+  assert.deepEqual([me().x,me().z],[x,z]);
 });
 
 test("Extensiones · las tres rutas se recorren y permiten escapar", {timeout:190000},async t=>{
@@ -1633,6 +1786,9 @@ test("Extensiones · las tres rutas se recorren y permiten escapar", {timeout:19
     const [result]=await win;
     assert.equal(result.phase,"won");
     assert.ok(entries.includes("badge:escape"));
+    assert.equal(result.route,route==="roof"?"air":route==="main"?"main":"drain");
+    assert.deepEqual(result.evacuees,room.players.filter(p=>p.role==="survivor" && !p.caught)
+      .map(({id,name,look})=>({id,name,look})));
     assert.ok(entries.includes("exit:"+(route==="roof"?"air":route==="main"?"main":"drain")));
     assert.match(result.message,route==="roof"?/helicóptero/:route==="main"?/salida/:/túneles/);
   }));

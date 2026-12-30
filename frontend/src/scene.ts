@@ -6,6 +6,7 @@ import { DECIDE_MS } from "../../shared/duel";
 import {WardEffects} from "./wardEffects";
 import {options} from "./preferences";
 import { firstPersonArm, orderly, survivor } from "./characters";
+import {playEffect,spatialSound} from "./audio";
 import { ease, follow, pulse, Slide, type Gesture } from "./animation";
 import { impact } from "./actionMotion";
 import { HospitalOcclusion } from "./occlusion";
@@ -13,7 +14,7 @@ import { serviceWing, WingMotion } from "./wing";
 import { addLaboratory } from "./labEscape";
 import { batchHospital, makeDrape, monitor } from "./hospital";
 import * as THREE from "three";
-import { collisionLayout, powered, DRAWER_FLIGHT_MS, DRAWERS, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
+import { collisionLayout, powered, DRAWER_FLIGHT_MS, drawersFor, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 import type { PickupKind, PickupView, PlayerView, RoomView, Role } from "./types";
 
@@ -493,6 +494,8 @@ function linenTexture(size: number): THREE.CanvasTexture {
   });
 }
 
+// Intensidad del entorno en partida, independiente de linternas, bengalas y visión del celador.
+const ENVIRONMENT_LIGHT = 0.25;
 const footLevel = -.026; // Floor plane is at -0.03.
 const remoteBeam = beamMaterial(0.055, 5);
 
@@ -542,6 +545,8 @@ export class HospitalScene {
   private readonly extended=new ExtendedWing(this.scene);
   readonly camera = new THREE.PerspectiveCamera(76, 1, 0.1, 90);
   readonly renderer: THREE.WebGLRenderer;
+  private nextFault=0;
+  private lastFault=-10;
   readonly torch: THREE.SpotLight;
   readonly torchTarget = new THREE.Object3D();
   readonly monster: THREE.Group;
@@ -629,6 +634,7 @@ export class HospitalScene {
   syncEquipment(room:RoomView,me:PlayerView){
     if(room.gateHits!==undefined)this.laboratory.strike(room.gateHits);
     this.syncArchitecture(room.extra,room.closed,room.shift.notes.length);
+    this.extended.warmup(!!room.introMs);
     this.syncGrapple(room);
     this.wing.view=room.shift;
     this.setExitOpen(room.shift.exitIn===0);
@@ -1026,7 +1032,10 @@ export class HospitalScene {
     for (const root of this.scene.children.slice(first)) {
       root.updateMatrixWorld(true);
       root.traverse(object=>{
-        if (object instanceof THREE.Mesh) this.occlusion.track(object);
+        if (object instanceof THREE.Mesh){
+          this.occlusion.track(object);
+          object.matrixAutoUpdate=false;
+        }
       });
     }
     this.box(this.originalWalls,[.4,4.1,28],[36.55,RISE+2,-21],wall);
@@ -1431,12 +1440,9 @@ export class HospitalScene {
     if (!ratioChanged && width === this.viewportWidth && height === this.viewportHeight) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    // setPixelRatio ya reajusta el canvas; repetirlo en cada resize duplicaba la reasignación.
-    if (ratioChanged) {
-      this.renderer.setPixelRatio(pixelRatio);
-      this.appliedPixelRatio = pixelRatio;
-    }
-    this.renderer.setSize(width, height, false);
+    // Ajustar tamaño y densidad juntos evita reasignar el búfer dos veces.
+    this.renderer.setDrawingBufferSize(width,height,pixelRatio);
+    this.appliedPixelRatio=pixelRatio;
     this.viewportWidth = width;
     this.viewportHeight = height;
   }
@@ -1444,11 +1450,12 @@ export class HospitalScene {
   setTitleMode(active: boolean): void {
     if (this.titleMode === active) return;
     this.titleMode = active;
-    for (const light of this.hallLights) light.intensity = light.userData.strength * (active ? .22 : .79);
+    for (const light of this.hallLights) light.intensity = light.userData.strength * (active ? .22 : .79 * ENVIRONMENT_LIGHT);
     this.emergency.color.setHex(active ? 0xff491a : 0xc2d0c2);
     if (active) this.emergency.position.set(1.86,1.52,3.85);
     else this.emergency.position.set(-5.3,2.8,-26);
-    this.emergency.intensity = active ? 15 : 9;
+    this.emergency.intensity = active ? 15 : 9 * ENVIRONMENT_LIGHT;
+    (this.scene.background as THREE.Color).setHex(0x1b1e1b).multiplyScalar(active ? 1 : ENVIRONMENT_LIGHT);
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.setHex(active ? 0x224042 : 0x172324);
     fog.density = active ? .085 : .017;
@@ -1597,7 +1604,7 @@ export class HospitalScene {
     for (const item of items) {
       if (this.pickups.has(item.id)) continue;
       const mesh = this.makePickup(item.kind);
-      const drop=item.id.startsWith("drawer:")?DRAWERS.find(d=>d.id===item.id.slice(7)):undefined;
+      const drop=item.id.startsWith("drawer:")?drawersFor(true).find(d=>d.id===item.id.slice(7)):undefined;
       mesh.userData.baseY = floorY(item.x)+pickupHeight(item.kind,item.id);
       mesh.userData.fixed = item.kind === "tablet" || !!drop;
       if(drop){
@@ -1648,7 +1655,7 @@ export class HospitalScene {
 
   update(dt: number): void {
     this.time += dt;
-    this.extended.update(this.camera.position.x,this.time,dt);
+    this.extended.update(this.camera.position.x,this.time,dt,this.wing.view?.searched);
     this.laboratory.update(dt);
     this.wing.advance(dt,this.time,options.flicker);
     this.effects.update(dt);
@@ -1745,6 +1752,10 @@ export class HospitalScene {
       const toss=mesh.userData.toss;
       if(toss){
         const t=1-THREE.MathUtils.clamp((toss.end-performance.now())/DRAWER_FLIGHT_MS,0,1);
+        if(t>=.82 && !toss.landed){
+          toss.landed=true;
+          spatialSound(toss.x,toss.z,"drop");
+        }
         const u=Math.min(1,t/.82);
         const hop=.052*pulse(t,.82,.90,1);
         mesh.position.set(toss.x+toss.dx*(1-u),
@@ -1788,7 +1799,14 @@ export class HospitalScene {
       flare.light.intensity=41*burn*flicker*(.74+.26*Math.sqrt(1-age/8));
     }
     if (this.flashlightOn) {
-      this.torch.intensity = options.flicker && this.battery < 20 ? 92 * (0.45 + 0.55 * Math.abs(Math.sin(this.time * 37) * Math.sin(this.time * 11))) : 92;
+      if(this.battery<20 && this.time>=this.nextFault){
+        this.lastFault=this.time;
+        this.nextFault=this.time+1.1+this.battery*.14+Math.random()*1.6;
+        playEffect("batteryFault");
+      }
+      const age=this.time-this.lastFault;
+      const fault=options.flicker && this.battery<20 && (age<.063 || (age>.091 && age<.15));
+      this.torch.intensity=fault?12:92;
     }
     // El relleno sigue a la cámara. Así también se oscurece un canal remoto
     // cuando su sector se queda sin corriente, incluso con calidad baja.
@@ -1802,9 +1820,9 @@ export class HospitalScene {
       const gallery=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,33,38):0;
       const gateLight=tunnel?THREE.MathUtils.smoothstep(BIO_Z-eye.z,48,51):0;
       const base=area===CORE?.61:area===PSY?.64:area===ROOF?.43:area===BIO?(tunnel?.005+gallery*.105+gateLight*.1:.39):.73-lower*.47;
-      const fill=base*(.13+.87*power(eye.x,eye.z));
+      const fill=ENVIRONMENT_LIGHT*base*(.13+.87*power(eye.x,eye.z));
       const fog=this.scene.fog as THREE.FogExp2;
-      fog.color.setHex(area===CORE?0x29120f:area===ROOF?0x142339:tunnel?0x010203:area===PSY?0x241d15:0x172324);
+      fog.color.setHex(area===CORE?0x29120f:area===ROOF?0x142339:tunnel?0x010203:area===PSY?0x241d15:0x172324).multiplyScalar(ENVIRONMENT_LIGHT);
       fog.density=tunnel?.096-.025*gallery:area===BIO?.036:.017;
       for(const light of this.hallLights)light.intensity=THREE.MathUtils.damp(light.intensity,light.userData.strength*fill,9,dt);
       const lab=eye.x<LAB.top;
@@ -1820,7 +1838,7 @@ export class HospitalScene {
       }
       else if(lower>.5)this.emergency.position.set(-24,-1.32,-24);
       else this.emergency.position.set(-5.3,2.8,-26);
-      this.emergency.intensity=(area?(tunnel?gallery*3+gateLight*6:area===PSY?17:11):alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
+      this.emergency.intensity=ENVIRONMENT_LIGHT*(area?(tunnel?gallery*3+gateLight*6:area===PSY?17:11):alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
     }
     this.flickerLights.forEach((lamp, lampIndex) => {
       const base = Number(lamp.userData.baseIntensity ?? 9);
@@ -1832,12 +1850,12 @@ export class HospitalScene {
       const left=lamp.userData.out-this.time;
       const sag=.72*pulse(left,.13,.19,.32)+.39*pulse(left,0,.07,.13);
       lamp.color.setHex(alarm?0xff4031:0xdde5dc);
-      lamp.intensity=power(lamp.position.x,lamp.position.z)*(alarm && options.flicker?1.36+.64*Math.sin(this.time*4):1)*base*(this.titleMode ? .24 : 1)*(options.flicker ? flicker*(1-sag) : 1);
+      lamp.intensity=power(lamp.position.x,lamp.position.z)*(alarm && options.flicker?1.36+.64*Math.sin(this.time*4):1)*base*(this.titleMode ? .24 : ENVIRONMENT_LIGHT)*(options.flicker ? flicker*(1-sag) : 1);
     });
     // La luz de cielo respira con las nubes, sin parpadeos de fluorescente.
     this.skylightLights.forEach((light, lightIndex) => {
       const base = Number(light.userData.baseIntensity ?? 24);
-      light.intensity = base * power(light.position.x,light.position.z) * (0.93 + Math.sin(this.time * 0.55 + lightIndex * 1.9) * 0.07);
+      light.intensity = (this.titleMode ? 1 : ENVIRONMENT_LIGHT) * base * power(light.position.x,light.position.z) * (0.93 + Math.sin(this.time * 0.55 + lightIndex * 1.9) * 0.07);
     });
     const dustPositions = this.dust.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let index = 0; index < dustPositions.count; index += 1) {

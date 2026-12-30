@@ -30,7 +30,8 @@ export function connectBook(socket:Socket){
 }
 
 // Las entradas proceden de acciones que el servidor ya validó.
-export function record(player:{id:string}|undefined,...keys:string[]){
+export function record(player:{id:string;review?:boolean}|undefined,...keys:string[]){
+  if(player?.review)return;
   const p=player && profiles.get(player.id);
   if(!p)return;
   if(keys.length===1 && p.entries.has(keys[0]))return;

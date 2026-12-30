@@ -1,5 +1,9 @@
+import {pollPad} from "./gamepad";
+import {pad} from "./padAxes";
 import { Box3, Raycaster, Vector2, Vector3 } from "three";
 import { REVIEW_CODE } from "../../shared/room";
+import { reviewTools, type TestPose } from "./reviewTools";
+import type { ActionResult } from "./network";
 import { startReview } from "./review";
 import { GATE_HITS } from "../../shared/intro";
 import { syncDuel, renderDuel } from "./duel";
@@ -9,13 +13,14 @@ import { impact } from "./actionMotion";
 import { createMeter } from "./meter";
 import {options} from "./preferences";
 import { syncShift, peek, shiftAction, showJournal } from "./shift";
-import {showFinale} from "./finale";
+import {AutoResolution} from "./autoResolution";
+import {showFinale,finaleActive} from "./finale";
 import type {GameEndEvent} from "./network";
 import { openProtocol } from "./protocol";
-import { CORE, stations, colors, zone, radioRequirement, stationHeight } from "../../shared/expansion";
-import { stationAt, ADRENALINE, nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
+import { stations, colors, radioRequirement, stationHeight } from "../../shared/expansion";
+import { stationAt, ADRENALINE, nearStand, drawersFor, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
-import { soundStep, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
+import { soundStep, injurySound, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
 import { $, canvas, isTouch, shell } from "./dom";
 import { ownedItems, type Item } from "./inventory";
 import * as hud from "./hud";
@@ -73,6 +78,19 @@ export function setPaused(next: boolean): void {
   if (next) {
     resetInput();
     closeTablet();
+    if(state.room?.review)reviewTools(state.room,layout,(pose,route)=>{
+      socket.emit("review:move",{pose,route},(result:ActionResult)=>{
+        if(!result.ok){$("#pause-note").textContent=result.message??"No se pudo viajar.";return;}
+        if(route){
+          $<HTMLSelectElement>("#route-choice").value=route;
+          state.flashlightOn=true;
+          state.selectedItem="flashlight";
+          state.lastHudKey="";
+        }
+        state.pitch=pose.pitch;
+        setPaused(false);
+      });
+    },backToReview);
     if (document.pointerLockElement === canvas) releasePointerLock();
   }
 }
@@ -163,6 +181,11 @@ const carriedTarget = {x:0,z:0};
 let hideMotion: { start: number; x: number; z: number; eye: number } | null = null;
 export function renderRoom(next: RoomView): void {
   leaveReview();
+  if(next.phase==="playing" && !next.extra?.core?.operator && next.rageIn>0 && !state.room?.rageIn && state.room?.phase==="playing"){
+    const hunter=next.players.find(p=>p.role==="monster");
+    if(hunter?.x!=null && hunter.z!=null && hunter.id!==socketId())spatialSound(hunter.x,hunter.z,"rage");
+    else playEffect("rage");
+  }
   const previousDuel=state.room?.duel;
   const leavingIntro = !!state.room?.introMs && !next.introMs;
   const radioEnded = !!state.room?.radioMs && !next.radioMs;
@@ -236,6 +259,10 @@ export function renderRoom(next: RoomView): void {
     state.pos.x = me.x;
     state.pos.z = me.z;
     state.yaw = me.yaw;
+    if(next.review){
+      state.pitch=reviewPitch;
+      hud.showToast("Prueba privada sin logros · Abre la pausa para viajar o preparar una salida.",5000);
+    }
     state.bobPhase=0;
     Object.assign(view,{height:eyeHeight(),weight:0,run:0,lift:0,land:-1000});
     scene.resetEffects();
@@ -301,6 +328,7 @@ export function signalTeam(): void {
 }
 
 const extendedSelected=()=>$('[data-mode="extended"]').getAttribute("aria-pressed")==="true";
+let reviewPitch=0;
 let review:ReturnType<typeof startReview>|undefined;
 function leaveReview(){
   if(!review)return;
@@ -309,6 +337,31 @@ function leaveReview(){
   lastClosed="-";
   $<HTMLInputElement>("#room-code").value="";
   hud.updateJoinButton();
+}
+
+function openReview(extended:boolean){
+  review=startReview(getScene(),extended,leaveReview,(mode,seed,pose:TestPose)=>{
+    if(!socket.connected)return hud.showToast("Conéctate al servidor para probar la partida.");
+    unlockAudio();
+    const button=$<HTMLButtonElement>("#review-test");
+    button.disabled=true;
+    socket.emit("room:create",{name:$<HTMLInputElement>("#player-name").value,mode:mode?"extended":"original",review:true,seed,pose},(result:ActionResult)=>{
+      button.disabled=false;
+      if(result.ok)reviewPitch=pose.pitch;
+      else hud.showToast(result.message??"No se pudo iniciar la prueba.");
+    });
+  });
+}
+
+function backToReview(){
+  if(!state.room?.review)return;
+  const extended=!!state.room.extra;
+  socket.emit("review:leave",(result:ActionResult)=>{
+    if(!result.ok)return hud.showToast("No se pudo cerrar la prueba.");
+    resetToSetup();
+    shell.classList.remove("escaped");
+    openReview(extended);
+  });
 }
 
 export function createRoom(solo = false): void {
@@ -325,7 +378,7 @@ export function joinRoom(): void {
   if(state.room || review)return;
   const code=$<HTMLInputElement>("#room-code").value;
   if(code===REVIEW_CODE){
-    review=startReview(getScene(),extendedSelected(),leaveReview);
+    openReview(extendedSelected());
     return;
   }
   unlockAudio();
@@ -355,6 +408,7 @@ export async function copyRoomCode(): Promise<void> {
 }
 
 export function returnToLobby(): void {
+  if(state.room?.review)return backToReview();
   $("#end-screen").hidden = true;
   net.returnToLobby();
 }
@@ -462,7 +516,7 @@ function updateInteractionTarget(touch=false) {
   }
   if (playing() && me && room && !me.activity && !me.caught && !me.carriedBy && !state.tabletOpen && !state.vault) {
     if (me.hidden) {
-      const spot = nearestHideSpot(pos.x,pos.z,2.2);
+      const spot = nearestHideSpot(pos.x,pos.z,2.2,undefined,layout);
       if (spot) target = { ...hideTarget(spot,0), id:"hide-exit", label:"Salir del refugio" };
     } else {
       const monster = me.role === "monster";
@@ -508,7 +562,7 @@ function updateInteractionTarget(touch=false) {
           }
         }
         if(!monster){
-          for(const d of DRAWERS)if(!room.shift.searched.includes(d.id))
+          for(const d of drawersFor(!!ex))if(!room.shift.searched.includes(d.id))
             equipment("search",d.id,d.x,d.z,.94,"Registrar cajón",2.25,1.23);
           TIPPABLE.forEach((d,i)=>{
             if(!room.shift.tipped.includes(i)) equipment("tip",String(i),d.x,d.z,1.23,"Volcar soporte",2.25,.46);
@@ -579,7 +633,7 @@ function updateInteractionTarget(touch=false) {
             offer(pickupTarget(item,distance),-.86);
           }
         }
-        for (const spot of OBSTACLES) {
+        for (const spot of layout) {
           if (!spot.hide && (!spot.vault || monster || me.injured)) continue;
           if (aim(spot.x,spot.z,spot.hide==="closet"?1.2:.82,4.3,spot.id)===null) continue;
           const distance = distanceToBoxCenter(spot,pos.x,pos.z);
@@ -599,10 +653,17 @@ function presentTarget(target: InteractionTarget | null): void {
   const outlined = target && target.kind !== "drop" && target.id !== "hide-exit";
   getScene().setHighlight(outlined ? { x:target.x, z:target.z, width:target.width, depth:target.depth,
     height:target.height, y:target.y, color:target.reachable?target.color:0x788681 } : null);
-  const key = target ? [target.id,target.label,target.reachable || target.distance.toFixed(1)].join("|") : "";
+  const room=state.room;
+  const monster=state.me?.role==="monster";
+  const door=target?.kind==="door" ? target.obstacle?.id : undefined;
+  const card=door && room?.closed.includes(door) && doorKey(door,!!room.extra);
+  const locked=door && !monster && (room?.blocked.includes(door) || (card && !room?.cards.includes(card)));
+  const prompt=target?.reachable && !locked && !(monster && room?.monsterStunned) &&
+    !(target.action==="Q" && room && room.monsterScareReadyIn>0) ? target : null;
+  const key = prompt ? [prompt.id,prompt.action,prompt.label].join("|") : "";
   if (key === state.lastTargetKey) return;
   state.lastTargetKey = key;
-  hud.updateInteractionPrompt(target);
+  hud.updateInteractionPrompt(prompt);
 }
 
 function medkitRecipient(): PlayerView | undefined {
@@ -661,11 +722,7 @@ export function interact(): void {
   const target = state.currentTarget;
   if (target?.action === "E") {
     if (!target.reachable && me.injured && me.medkits) return healSelf();
-    if (!target.reachable) {
-      const action = target.label.charAt(0).toLowerCase() + target.label.slice(1);
-      hud.showToast(`Acércate para ${action}.`, 1800);
-      return;
-    }
+    if (!target.reachable) return;
     if(target.rescueId) return net.rescue(target.rescueId);
     if(target.job?.kind==="extension"){
       if(target.job.target==="reactor")return openProtocol(true);
@@ -836,32 +893,32 @@ export function handleCreak(cue: { yaw: number; distance: number }): void {
 
 let escapeStart=-Infinity;
 export function handleGameEnd(event: GameEndEvent): void {
+  breathe(performance.now(),100,true);
   setPaused(false);
   resetInput();
   closeTablet();
   $<HTMLDialogElement>("#options").close();
-  const escaped=!event.finale && event.phase==="won" && !zone(state.pos.x) && (state.room?.shift.exitIn??-1)>=0;
+  const escaped=event.route==="main";
   shell.classList.toggle("escaped",escaped);
   escapeStart=escaped?performance.now():-Infinity;
   if(escaped){
     getScene().setExitOpen(true);
     getScene().setFlashlight(false);
-    playEffect("shut");
   }
   hud.setEndScreen(event.phase, event.message, event.report);
   const f=event.finale;
+  for(const d of document.querySelectorAll<HTMLDialogElement>("dialog[open]"))d.close();
   if(f){
-    for(const d of document.querySelectorAll<HTMLDialogElement>("dialog[open]"))d.close();
-    const operator=state.me?.id===f.operator;
+    const operator=f.winners?.includes(state.me?.id??"")??(state.me?.id===f.operator);
     const saved=f.saved.includes(state.me?.id??"");
     const won=f.result==="success";
     if(state.me?.role==="survivor"){
-      $("#end-result").textContent=won && (operator || saved)?"VICTORIA":"DERROTA";
-      $("#end-title").textContent=operator && won?"EL ÚLTIMO TURNO":won && saved?"A SALVO":f.result==="vain"?"EN VANO":"FIN DEL TURNO";
-      if(won && operator)$("#end-copy").textContent="Victoria por sacrificio. Desbloqueaste la bata del último turno en Ajustes.";
+      $("#end-result").textContent=saved || (won && operator)?"VICTORIA":"DERROTA";
+      $("#end-title").textContent=operator && won?"EL ÚLTIMO TURNO":saved?"A SALVO":f.result==="vain"?"EN VANO":"FIN DEL TURNO";
+      if(won && operator)$("#end-copy").textContent=state.room?.review?"Sacrificio completado en modo de prueba.": "Victoria por sacrificio. Desbloqueaste la bata del último turno en Ajustes.";
     }else $("#end-title").textContent=f.result==="failed"?"PROTOCOLO FALLIDO":"NÚCLEO DESTRUIDO";
-    showFinale(f);
   }
+  showFinale(event);
   releasePointerLock();
 }
 
@@ -899,11 +956,11 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
     return { sprint: true, moving: true };
   }
 
-  const forwardInput = (state.keys.has("KeyW") || state.keys.has("ArrowUp") ? 1 : 0) - (state.keys.has("KeyS") || state.keys.has("ArrowDown") ? 1 : 0) - state.joy.y;
-  const strafeInput = (state.keys.has("KeyD") || state.keys.has("ArrowRight") ? 1 : 0) - (state.keys.has("KeyA") || state.keys.has("ArrowLeft") ? 1 : 0) + state.joy.x;
+  const forwardInput = (state.keys.has("KeyW") || state.keys.has("ArrowUp") ? 1 : 0) - (state.keys.has("KeyS") || state.keys.has("ArrowDown") ? 1 : 0) - state.joy.y - pad.y;
+  const strafeInput = (state.keys.has("KeyD") || state.keys.has("ArrowRight") ? 1 : 0) - (state.keys.has("KeyA") || state.keys.has("ArrowLeft") ? 1 : 0) + state.joy.x + pad.x;
   const length = Math.hypot(forwardInput, strafeInput);
   const dashing = me.role === "monster" && room.monsterDashing;
-  const sprint = me.role === "monster" ? dashing : !me.exhausted && !me.injured && !isCrouching() && (state.touchMode === "sprint" || state.keys.has("ShiftLeft") || state.keys.has("ShiftRight"));
+  const sprint = me.role === "monster" ? dashing : !me.exhausted && !me.injured && !isCrouching() && (pad.sprint || state.touchMode === "sprint" || state.keys.has("ShiftLeft") || state.keys.has("ShiftRight"));
   if (length < 0.05) return { sprint, moving: false };
 
   const f = forwardInput / Math.max(1, length);
@@ -923,7 +980,7 @@ function simulate(dt: number): { sprint: boolean; moving: boolean } {
   const dirZ = -Math.cos(state.yaw) * f - Math.sin(state.yaw) * s;
   const oldX = state.pos.x, oldZ = state.pos.z;
   const next = resolveMove(state.pos.x + dirX * speed * dt, state.pos.z + dirZ * speed * dt, false, layout);
-  state.pos.x = room.extra?.core?.operator===me.id?Math.min(CORE+11.5,next.x):next.x;
+  state.pos.x = next.x;
   state.pos.z = next.z;
   return { sprint, moving: Math.hypot(next.x-oldX,next.z-oldZ) > .0001 };
 }
@@ -962,6 +1019,7 @@ function stride(now:number,dt:number,moving:boolean,running:boolean,leap:number,
   return view.height+.69*leap+(steady ? 0 : breathing-bob*Math.cos(phase*2)-.053*limp-.079*landing);
 }
 
+const quality=new AutoResolution();
 let nextTouchRender = 0;
 let meter: ReturnType<typeof createMeter>;
 function frame(now: number): void {
@@ -969,6 +1027,9 @@ function frame(now: number): void {
   const rawDt = Math.max(0, now - (state.lastFrame || now));
   const dt = Math.min(0.05, Math.max(0.001, rawDt / 1000));
   state.lastFrame = now;
+  pollPad(now,dt,!!review);
+  if(!playing())injurySound(now,false);
+  if(finaleActive())return;
 
   if(state.room?.duel){
     if(!document.hidden && !state.paused && !state.room.paused && (!isTouch || now+1>=nextTouchRender)){
@@ -987,19 +1048,13 @@ function frame(now: number): void {
     }
     return;
   }
-  if(!review)updateInteractionTarget();
-  if (rawDt > 0 && rawDt < 100) state.smoothedFrame += (rawDt - state.smoothedFrame) * 0.06;
-  if (!options.scale && now - state.qualityCheckAt > 1500 && !document.hidden) {
-    state.qualityCheckAt = now;
-    const scene = getScene();
-    if (state.smoothedFrame > 33 && scene.renderScale > 0.55) scene.setRenderScale(scene.renderScale - 0.08);
-    else if (state.smoothedFrame < 19 && scene.renderScale < 1) scene.setRenderScale(scene.renderScale + 0.04);
-  }
-
   const active = playing() || !!review;
+  const skipDraw=isTouch && active && now+1<nextTouchRender;
+  if(!active || document.hidden || options.scale)quality.reset();
+  if(!review && !skipDraw)updateInteractionTarget();
   const me = state.me;
   if (review) {
-    if(document.hidden || review.plan.open)return;
+    if(document.hidden || review.plan.open || review.endings.open)return;
   } else if (active && me) {
     if (state.tabletOpen && !me.caught && me.battery <= 0) closeTablet();
     const result = simulate(dt);
@@ -1007,7 +1062,9 @@ function frame(now: number): void {
         me.carriedBy || me.caught || (state.joy.active && !result.moving))) stopSprint();
     getScene().adjustStride(result.moving && result.sprint && !state.vault, dt);
     if (result.moving && !state.vault) soundStep(now,result.sprint,isCrouching(),me.role==="monster",me.injured);
-    breathe(now,me.stamina,me.hidden || me.caught || !!state.room?.shift.holding);
+    const silent=me.hidden || me.caught || !!state.room?.shift.holding;
+    breathe(now,me.stamina,silent);
+    injurySound(now,me.role==="survivor" && me.injured && !silent);
     const survivor = me.role === "survivor";
     const scene = getScene();
     const motion=scene.advanceActions();
@@ -1070,7 +1127,7 @@ function frame(now: number): void {
         }
       }
     }
-    $("#lock-hint").hidden = isTouch || document.pointerLockElement === canvas;
+    $("#lock-hint").hidden = pad.active || isTouch || document.pointerLockElement === canvas;
   } else {
     $("#lock-hint").hidden = true;
     getScene().hands(dt,0,false,false,false);
@@ -1085,11 +1142,15 @@ function frame(now: number): void {
   if (!document.hidden && (!state.paused || getScene().scaring) && now - state.lastRender >= (active || getScene().scaring || now-escapeStart<1400 ? 0 : 100)) {
     const scene = getScene();
     if (isTouch && active) {
-      if (now + 1 < nextTouchRender) return;
+      if (skipDraw) return;
       const interval = 1000 / 60;
       nextTouchRender = Math.max(nextTouchRender, now - interval / 2) + interval;
     } else nextTouchRender = 0;
     const elapsed = (now - state.lastRender) / 1000;
+    if(active && !options.scale){
+      const scale=quality.sample(elapsed*1000,scene.renderScale);
+      if(scale!==scene.renderScale)scene.setRenderScale(scale);
+    }
     review?.update(now,Math.min(.05, elapsed));
     scene.update(active ? (isTouch ? Math.min(.05, elapsed) : dt) : Math.min(.15, elapsed));
     scene.render();

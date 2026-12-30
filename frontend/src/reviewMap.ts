@@ -1,8 +1,8 @@
-import { airParts, DRAIN_END, stationHeight, centralZ, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, expandedLoot, flights, gates, stations } from "../../shared/expansion";
+import { airParts, DRAIN_END, stationHeight, centralZ, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, flights, gates, stations } from "../../shared/expansion";
 import {
   BASE_EDGE, BOUNDS, DOORS, DRAWERS, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
   PANEL, PICKUP_LABELS, RISE, SECURITY_CAMERAS, SERVICE_STAIRS, SPAWN_POINTS, STAIRS, WEST_EDGE,
-  collisionLayout, floorY, hasLineOfSight, pickupHeight, resolveMove, rollLoot, roomName, yawTo,
+  collisionLayout, floorY, hasLineOfSight, pickupHeight, resolveMove, dealLoot, stationAt, roomName, yawTo,
   type CameraPoint, type Obstacle, type Point
 } from "../../shared/map";
 
@@ -32,8 +32,8 @@ export function makeReview(extended:boolean, random=Math.random){
   if(extended)closed.push(...gates.map(g=>g.id),...flights.filter(f=>f.key).map(f=>f.id));
   const openLayout=collisionLayout([],[],extended);
   const closedLayout=collisionLayout(closed,[],extended);
-  const loot=rollLoot(random);
-  const pickups=(extended?expandedLoot(loot,random):loot).map(p=>({...p,collected:false}));
+  const loot=dealLoot(extended,random);
+  const pickups=loot.items.map(p=>({...p,collected:false}));
   const markers:Marker[]=[];
   function add(p:Point,type:Marker["type"],name:string,id?:string,y?:number){
     markers.push({x:p.x,z:p.z,type,name,id,y});
@@ -46,7 +46,7 @@ export function makeReview(extended:boolean, random=Math.random){
     add(PAD,"Destino","Helipuerto");
     add(DRAIN,"Destino","Salida del túnel");
     add({x:BIO,z:centralZ},"Destino","Central de rescate","central",1.7);
-    for(const s of stations)add(s,"Destino",s.name,s.id,stationHeight(s.id));
+    for(const s of stations)add(stationAt(s,loot),"Destino",s.name,s.id,stationHeight(s.id));
     for(const f of flights)add(f,"Escalera",f.to,f.id);
   }
   for(const z of STAIRS)add({x:BASE_EDGE,z},"Escalera","Cirugía");
@@ -57,7 +57,7 @@ export function makeReview(extended:boolean, random=Math.random){
   for(const camera of SECURITY_CAMERAS)markers.push({...camera,camera,type:"Cámara",name:camera.label});
   for(const d of DRAWERS)add(d,"Cajón","Cajón",d.id,.8);
   for(const o of openLayout)if(o.hide)add(o,"Escondite",o.hide==="bed"?"Cama":"Armario",o.id,.75);
-  return {extended,floors,markers,pickups,closed,openLayout,closedLayout};
+  return {extended,sites:loot.sites,floors,markers,pickups,closed,openLayout,closedLayout};
 }
 
 // Encuentra un punto libre desde el que se vea el objeto, incluso junto a una pared.

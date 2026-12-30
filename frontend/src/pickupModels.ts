@@ -5,6 +5,7 @@ import type { PickupKind } from "../../shared/map";
 
 const graphite=0x26363c, steel=0x98aab1, white=0xeff8ec, rubber=0x101c23;
 export const accents:Record<PickupKind,number>={
+  "report-a":0xffc34f, "report-b":0x61cfff, radio:0x84ffbe,
   adrenaline:0x45ffda, medkit:0xff554e, battery:0xaaf567, flare:0xff883e, tablet:0x85ffdf,
   yellow:0xffdf28,red:0xfa3737,purple:0xc583ff,white:0xfaffff,
   blue:0x51b3ff, amber:0xffb638, cable:0xf89339, lever:0xff6040, switch:0xffd14a
@@ -41,7 +42,24 @@ function build(kind:PickupKind) {
     add(new T.CylinderGeometry(top,r,h,12),c,x,y,z);
   }
   let tilt=0;
-  if(kind==="adrenaline"){
+  if(kind==="report-a" || kind==="report-b"){
+    // Carpeta con pestaña, páginas y una etiqueta de color para cada informe.
+    box(0xb78c54,.42,.51,.033,0,0,0,.012);
+    box(accent,.18,.074,.024,-.106,.258,0,.008);
+    box(white,.374,.46,.019,0,-.003,.024,.006);
+    box(steel,.144,.05,.027,0,.218,.042,.008);
+    box(accent,.31,.053,.007,0,.132,.038);
+    for(let i=0;i<6;i++)box(i===4?0xb5483e:graphite,i%3===2?.19:.3,.013,.006,i%3===2?-.055:0,.062-i*.043,.038);
+    box(accent,.40,.074,.007,0,.14,-.019);
+  }else if(kind==="radio"){
+    box(rubber,.225,.38,.139,0,-.04,0,.028);
+    box(graphite,.191,.33,.024,0,-.04,.072,.01);
+    box(accent,.156,.074,.01,0,.043,.09,.006);
+    for(let i=0;i<5;i++)box(rubber,.155,.014,.014,0,-.058-i*.025,.089);
+    tube(rubber,.017,.216,.244,-.068);
+    tube(steel,.027,.045,.168,.057);
+    box(accent,.026,.084,.048,-.108,0,0,.009);
+  }else if(kind==="adrenaline"){
     // Autoinyector con émbolo, escala graduada y protector de la aguja.
     tube(white,.074,.36);
     tube(accent,.077,.21,-.025);

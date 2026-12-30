@@ -41,6 +41,7 @@ export interface PlayerView {
 export interface PickupView {
   id: string;
   kind: PickupKind;
+  flightMs?:number;
   x: number;
   z: number;
   collected: boolean;
@@ -80,6 +81,7 @@ export interface RoomView {
   flashlightDisabled: boolean;
   flashlightFlicker: boolean;
   monsterDashing: boolean;
+  trace?: {yaw?:number;cooldown:number};
   monsterJamReadyIn: number;
   monsterDashReadyIn: number;
   monsterScareReadyIn: number;

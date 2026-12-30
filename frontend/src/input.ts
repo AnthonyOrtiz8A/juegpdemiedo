@@ -13,6 +13,7 @@ export interface InputActions {
   toggleTablet(): void;
   closeTablet(): void;
   interact(): void;
+  aimTouch(x:number,y:number):boolean;
   signal(): void;
   healSelf(): void;
   giveMedkit(): void;
@@ -35,7 +36,7 @@ export function releasePointerLock(): void {
 }
 
 // El segundo dedo no siempre genera un clic mientras se arrastra el joystick.
-function bindAction(button: HTMLElement, action: () => void): void {
+export function bindAction(button: HTMLElement, action: () => void): void {
   button.addEventListener("pointerdown", event => {
     if (event.pointerType !== "touch" || button.matches(":disabled")) return;
     event.preventDefault();
@@ -125,7 +126,7 @@ export function initInput(actions: InputActions): void {
       }
       return;
     }
-    if ($("#journal").hasAttribute("open") || !state.connected || $<HTMLDialogElement>("#options").open || document.activeElement instanceof HTMLInputElement) return;
+    if ($("#pack").hasAttribute("open") || $("#journal").hasAttribute("open") || !state.connected || $<HTMLDialogElement>("#options").open || document.activeElement instanceof HTMLInputElement) return;
     if (state.me?.caught && state.room?.phase==="playing" && !state.tabletOpen && !state.paused) {
       if(event.code==="ArrowLeft") $("#watch-prev").click();
       if(event.code==="ArrowRight") $("#watch-next").click();
@@ -214,6 +215,7 @@ export function initInput(actions: InputActions): void {
     state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch - event.movementY * 0.0022 * options.sensitivity));
   });
 
+  let tap:{x:number;y:number;target:string}|undefined;
   canvas.addEventListener("pointerdown", (event) => {
     if (state.room?.introMs || state.paused || (state.room?.phase !== "playing" && !shell.classList.contains("reviewing")) || state.lookPointer !== -1) return;
     if (!isTouch && document.pointerLockElement === canvas && event.button === 0) {
@@ -223,11 +225,17 @@ export function initInput(actions: InputActions): void {
     if (!isTouch && (event.pointerType !== "mouse" || document.pointerLockElement === canvas)) return;
     canvas.setPointerCapture(event.pointerId);
     state.lookPointer = event.pointerId;
+    tap=undefined;
+    if(isTouch && event.pointerType!=="mouse" && actions.aimTouch(event.clientX,event.clientY) && state.currentTarget){
+      if(state.currentTarget.job?.target.startsWith("wheel-"))interact(event.pointerId);
+      else tap={x:event.clientX,y:event.clientY,target:state.currentTarget.id};
+    }
     state.lookX = event.clientX;
     state.lookY = event.clientY;
   });
   canvas.addEventListener("pointermove", (event) => {
     if (state.lookPointer !== event.pointerId || document.pointerLockElement === canvas) return;
+    if(tap && Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>10)tap=undefined;
     const sensitivity = options.sensitivity * (isTouch ? 0.005 : 0.0034);
     state.yaw -= (event.clientX - state.lookX) * sensitivity;
     state.pitch = Math.max(-1.1, Math.min(1.1, state.pitch - (event.clientY - state.lookY) * sensitivity * 0.72));
@@ -235,10 +243,21 @@ export function initInput(actions: InputActions): void {
     state.lookY = event.clientY;
   });
   const endLook = (event: PointerEvent): void => {
-    if (state.lookPointer === event.pointerId) state.lookPointer = -1;
+    releaseWheel(event.pointerId);
+    if(state.lookPointer!==event.pointerId)return;
+    state.lookPointer=-1;
+    const start=tap;
+    tap=undefined;
+    if(start && event.type==="pointerup" &&
+       Math.hypot(event.clientX-start.x,event.clientY-start.y)<=10 &&
+       actions.aimTouch(event.clientX,event.clientY) && state.currentTarget?.id===start.target){
+      if(state.currentTarget?.action==="Q")actions.scare();
+      else actions.interact();
+    }
   };
   canvas.addEventListener("pointerup", endLook);
   canvas.addEventListener("pointercancel", endLook);
+  canvas.addEventListener("lostpointercapture",endLook);
 
   joystick.addEventListener("pointerdown", (event) => {
     if (state.paused || state.joyPointer !== -1) return;

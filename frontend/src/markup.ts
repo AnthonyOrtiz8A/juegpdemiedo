@@ -40,6 +40,7 @@ export const APP_MARKUP = `
       </div>
       <label class="field-label" for="player-name">NOMBRE DE JUGADOR</label>
       <input id="player-name" maxlength="18" autocomplete="nickname" placeholder="Tu nombre" />
+      <section id="room-browser" hidden><h3>SALAS DISPONIBLES</h3><div id="open-rooms"></div></section>
       <div class="room-actions">
         <div class="practice-row">
           <button class="action-button action-primary" id="solo" type="button" disabled><i data-lucide="play"></i>JUGAR SOLO</button>
@@ -53,6 +54,7 @@ export const APP_MARKUP = `
           <button class="action-button action-secondary" id="join-room" type="button" disabled>ENTRAR <i data-lucide="arrow-up-right"></i></button>
         </div>
       </div>
+      <button type="button" class="action-button action-secondary" id="open-archive"><i data-lucide="book-open"></i>DIARIO · OBJETOS Y LOGROS</button>
     </div>
 
     <aside class="lobby-panel" id="lobby-panel" hidden>
@@ -85,6 +87,7 @@ export const APP_MARKUP = `
       <div class="status-chip battery-chip"><i data-lucide="battery"></i><span>BATERÍA</span><b id="battery-value">100%</b><div class="battery-track"><i id="battery-fill"></i></div></div>
       <button class="status-button" id="pause-button" type="button" aria-label="Pausar partida" title="Pausar (Esc)"><i data-lucide="pause"></i></button>
     </div>
+    <div id="trace" hidden><i>↑</i>RASTREO</div>
     <div id="team-signal" hidden><i data-lucide="arrow-up"></i><span></span></div>
     <div id="sound-radar" aria-hidden="true"><div id="bearing-arrow"><i data-lucide="footprints"></i></div></div>
     <div class="crosshair"><span></span><span></span></div>
@@ -111,6 +114,7 @@ export const APP_MARKUP = `
       <button class="control-button power-button" id="scare-button" type="button" aria-label="Asustar a un superviviente" title="Asustar (Q)" hidden><i data-lucide="skull"></i></button>
     </div>
     <div class="mobile-controls" id="mobile-controls" hidden>
+      <button type="button" id="backpack" hidden aria-label="Abrir mochila"><i data-lucide="backpack"></i></button>
       <div class="joystick" id="joystick" aria-label="Joystick de movimiento"><div class="joystick-knob" id="joystick-knob"></div></div>
       <div class="mobile-action-stack"><button class="control-button sprint-control" id="sprint-button" type="button" aria-label="Correr"><i data-lucide="footprints"></i></button><button class="control-button" id="vault-button" type="button" aria-label="Saltar obstáculo"><i data-lucide="arrow-up"></i></button></div>
       <p class="touch-hint">DESLIZA PARA MIRAR</p>

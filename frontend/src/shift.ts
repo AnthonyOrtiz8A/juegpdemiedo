@@ -1,18 +1,20 @@
+import { showPack, syncPack } from "./pack";
 import { flights, airParts, pumpParts, safeClues, BIO, BIO_Z, TURN_MS, colors, PAD, ROOF, zone } from "../../shared/expansion";
-import { DOORS, powered, distanceToBoxCenter } from "../../shared/map";
+import { routes } from "../../shared/book";
+import { stationAt, placeOf, wrapAngle, DOORS, powered, distanceToBoxCenter } from "../../shared/map";
 import { $, canvas,isTouch } from "./dom";
 import { state,playing } from "./state";
 import { socket, net } from "./network";
 import { showToast,setText } from "./hud";
-import { releasePointerLock,resetInput } from "./input";
+import { bindAction,releasePointerLock,resetInput } from "./input";
 import { getScene } from "./runtime";
 import { playEffect,spatialSound,tension,rotorSound } from "./audio";
 import { talk,initVoice,micReady,disconnectVoice } from "./voice";
 import "./shift.css";
 
 const tools=[
-  ["B","Sabotear","zap"],["J","Diario","book-open"],["V","Hablar","mic"],["L","Cerrar","door-closed"],
-  ["N","Aire","wind"],["X","Acecho","footprints"],["K","Engaño","hand"],["Z","Izq.","chevrons-left"],["U","Der.","chevrons-right"]
+  ["B","Sabotear","zap"],["J","Diario","book-open"],["I","Mochila","backpack"],["V","Hablar","mic"],["L","Cerrar","door-closed"],
+  ["Y","Rastrear","map-pin"],["N","Aire","wind"],["X","Acecho","footprints"],["K","Engaño","hand"],["Z","Izq.","chevrons-left"],["U","Der.","chevrons-right"]
 ];
 const held=new Set<string>();
 type Terminal="generator"|"dispatch"|"safe";
@@ -46,12 +48,13 @@ function digit(k:string){
   else if(input.length<codeSize() && /^\d$/.test(k))input+=k;
   setText($("#digits"),input.padEnd(codeSize(),"–"));playEffect("signal");
 }
+const routePicker=()=>$<HTMLSelectElement>("#route-choice");
 function refresh(){
   const room=state.room!;
   const s=room.shift,beast=state.me?.role==="monster";
   const safe=terminal==="safe";
   const notes=safe?room.extra?.safe??["",""]:s.notes;
-  const names=safe?safeClues.map(c=>c.room):["Archivo","Laboratorio","Psiquiatría","Contención"];
+  const names=safe?safeClues.map(c=>placeOf(stationAt(c,room.extra))):["Archivo","Laboratorio","Psiquiatría","Contención"];
   const hints=safe?["Primera mitad","Segunda mitad"]:room.extra?["Tarjeta azul · 0","Tarjeta roja · +1","Archivo secreto · +2","Informe biológico · −3"]:["Tarjeta azul · 01","Tarjeta ámbar · 02"];
   const order=notes.map((_,i)=>String.fromCharCode(65+i));
   for(let i=0;i<4;i++){
@@ -72,20 +75,27 @@ function refresh(){
   $("#keypad").hidden=!terminal || !notes.every(Boolean);
   $("#journal-guide").hidden=!!terminal && notes.every(Boolean);
   setText($("#journal-guide"),beast?
-    "Escucha los ruidos. Usa Acecho para silenciar tus pasos durante 6 s. Engaño golpea puertas cerradas o imita pasos. Apagón corta el haz de luz. La alarma desbloquea Furia.":
-    "Registra los cajones iluminados de Archivo y Laboratorio. Lleva la palanca, el cable y tres switches al sótano por Mantenimiento o Morgue. Activa el generador y reúne al equipo en la salida de Urgencias.");
+    "Rastrear (Y) señala durante 5 s la dirección del humano más cercano. Usa Acecho para silenciar tus pasos durante 6 s. Engaño golpea puertas cerradas o imita pasos. Apagón corta el haz de luz. La alarma desbloquea Furia.":
+    "Registra los cajones iluminados de Archivo y Laboratorio y recoge los informes que caigan. Lleva la palanca, el cable y tres switches al sótano por Mantenimiento o Morgue. Activa el generador y reúne al equipo en la salida de Urgencias.");
+  $("#journal-links").hidden=!!terminal;
+  routePicker().hidden=!room.extra || beast;
   const routes=$("#routes");
   const ex=room.extra;
   routes.hidden=!ex || !!terminal;
+  for(const id of ["main","air","dark"]){
+    const row=$("#route-"+id);
+    row.hidden=!beast && routePicker().value!==(id==="dark"?"drain":id);
+    (row.previousElementSibling as HTMLElement).hidden=row.hidden;
+  }
   if(ex){
     const done=(k:string)=>ex.done.includes(k)?"✓ ":"○ ";
-    setText($("#journal-guide"),beast?"Junto a la reja de una escalera, pulsa B o toca Sabotear para cerrarla durante 12 s. Las alarmas indican dónde escapar.":"Elige una ruta. Los supervivientes vivos deben reunirse en una misma salida. Las tarjetas se comparten.");
-    setText($("#route-main"),(powered(room.panel)?"✓ ":"○ ")+"Instala palanca, cable y tres switches en el sótano por Morgue o Mantenimiento. Registra los cajones y recoge los informes de arriba. Teclea los "+codeSize()+" dígitos en la salida norte y resiste 25 s.");
+    setText($("#journal-guide"),beast?"Rastrear (Y) señala durante 5 s la dirección del humano más cercano. Junto a la reja de una escalera, pulsa B o toca Sabotear para cerrarla durante 12 s. Las alarmas indican dónde escapar.":"La ruta que elijas cambia tus misiones. Para escapar, todos los supervivientes deben reunirse en una misma salida.");
+    setText($("#route-main"),(powered(room.panel)?"✓ ":"○ ")+"Instala palanca, cable y tres switches en el sótano por Morgue o Mantenimiento. Recoge los informes que salgan de los cajones y busca los demás expedientes. Teclea los "+codeSize()+" dígitos en la salida norte y resiste 25 s.");
     const parts=airParts.map(part=>{
       const owner=ex.carriers?.[part.id];
       const carrier=room.players.find(p=>p.id===owner)?.name;
       const status=ex.done.includes(part.mount)?(part.id==="fuel"?"Depósito lleno":"Instalada"):
-        owner===state.me?.id?"La llevas tú":carrier?"La lleva "+carrier:part.place+" · Tarjeta "+colors[part.card];
+        owner===state.me?.id?"La llevas tú":carrier?"La lleva "+carrier:placeOf(stationAt(part,ex))+" · Tarjeta "+colors[part.card];
       return done(part.mount)+part.name+" · "+status;
     });
     setText($("#route-air"),[
@@ -102,9 +112,9 @@ function refresh(){
       const owner=ex.carriers?.[part.id];
       const carrier=room.players.find(p=>p.id===owner)?.name;
       return done(part.mount)+part.name+" · "+(ex.done.includes(part.mount)?"Instalada":
-        owner===state.me?.id?"La llevas tú":carrier?"La lleva "+carrier:part.place);
+        owner===state.me?.id?"La llevas tú":carrier?"La lleva "+carrier:placeOf(stationAt(part,ex)));
     });
-    const code=safeClues.map((c,i)=>c.room+" [ "+(ex.safe?.[i]||"– –")+" ]").join(" → ");
+    const code=safeClues.map((c,i)=>placeOf(stationAt(c,ex))+" [ "+(ex.safe?.[i]||"– –")+" ]").join(" → ");
     const alone=room.players.filter(p=>p.role==="survivor" && !p.caught).length===1;
     setText($("#route-dark"),[
       "Baja por Laboratorio −2 con la tarjeta roja. Instala las dos válvulas en las bombas al este de Contención −3.",
@@ -129,6 +139,8 @@ export function showJournal(panel?:Terminal){
 function press(key:string){
   if(!playing() || state.me?.caught || state.tabletOpen || tool(key).hidden || tool(key).disabled || journal().open)return;
   if(key==="J")return showJournal();
+  if(key==="I"){releaseAll();return showPack();}
+  if(key==="Y")return shiftAction("trace");
   if(key==="B" && nearestStair())return shiftAction("extension","cut:"+nearestStair()!.id);
   if(key==="X" || key==="K")return shiftAction(key==="X"?"silent":"decoy");
   if(key==="L"){const d=door();if(d)net.door(d.id);return;}
@@ -147,13 +159,20 @@ function release(key:string){
 function releaseAll(){for(const k of held)release(k)}
 let lastUpdate=0;
 export function syncShift(){
+  syncPack();
   const room=state.room,me=state.me;
   if(!room || !playing() || !me || me.caught || state.tabletOpen){
+    $("#trace").hidden=true;
+    if(journal().open)$<HTMLDialogElement>("#archive").close();
     releaseAll();journal().close();
     if(!room || room.phase!=="playing" || me?.caught){if(micReady() || $<HTMLButtonElement>("#enable-voice").disabled)disconnectVoice()}
     return;
   }
   const s=room.shift,monster=me.role==="monster";
+  $("#trace").hidden=!monster || room.trace?.yaw===undefined;
+  if(monster && room.trace?.yaw!==undefined){
+    $("#trace i").style.transform="rotate("+wrapAngle(state.yaw-room.trace.yaw)+"rad)";
+  }
   if(journal().open){
     if((terminal==="safe" && room.extra?.done.includes("cutters")) || (terminal==="generator" && s.exitIn>=0) || (terminal==="dispatch" && room.extra?.done.includes("call")))journal().close();
     else refresh();
@@ -166,11 +185,11 @@ export function syncShift(){
   const close=door();
   for(const [key,label] of tools){
     const btn=tool(key);
-    const hidden=key==="B" ? !monster || !room.extra || !nearestStair() || room.gateHits!==undefined : key==="V"?!!room.practice:key==="N"?!me.hidden:key==="L"?!close || me.hidden:
-      key==="X"||key==="K"?!monster:key==="Z"||key==="U"?!monster:false;
+    const hidden=key==="I"?isTouch || monster:key==="B" ? !monster || !room.extra || !nearestStair() || room.gateHits!==undefined : key==="V"?!!room.practice:key==="N"?!me.hidden:key==="L"?!close || me.hidden:
+      key==="Y"?!monster || room.gateHits!==undefined:key==="X"||key==="K"?!monster:key==="Z"||key==="U"?!monster:false;
     if(btn.hidden!==hidden)btn.hidden=hidden;
-    const cd=key==="B"?room.extra?.cooldown??0:key==="X"?s.hushCooldown:key==="K"?s.trickCooldown:0;
-    const disabled=!!cd || (key==="N" && me.exhausted) || (["X","K","B"].includes(key) && room.monsterStunned);
+    const cd=key==="Y"?room.trace?.cooldown??0:key==="B"?room.extra?.cooldown??0:key==="X"?s.hushCooldown:key==="K"?s.trickCooldown:0;
+    const disabled=!!cd || (key==="N" && me.exhausted) || (["X","K","B","Y"].includes(key) && room.monsterStunned);
     if(btn.disabled!==disabled)btn.disabled=disabled;
     if(hidden || btn.disabled)release(key);
     setText($("#tool-"+key+" span"),cd?Math.ceil(cd/1000)+" s":key==="V" && !micReady()?"Voz":label);
@@ -194,6 +213,7 @@ export function initShift(){
     <form method="dialog"><button aria-label="Volver al juego" autofocus>×</button></form>
     <small>HOSPITAL MUNICIPAL   /   TURNO 03</small>
     <h2 id="journal-title"></h2>
+    <div id="journal-links"><select id="route-choice" aria-label="Ruta que quieres seguir">${Object.entries(routes).map(([id,label])=>'<option value="'+id+'">Ruta · '+label+'</option>').join("")}</select><button id="round-items">Objetos</button></div>
     <div id="reports">${[0,1,2,3].map(()=>"<div><span></span><b></b><small></small></div>").join("")}</div>
     <p id="journal-guide"></p>
     <section id="routes" hidden><b>01 · Urgencias</b><p id="route-main"></p><b>02 · Helipuerto</b><p id="route-air"></p><b>03 · Desagüe</b><p id="route-dark"></p></section>
@@ -202,6 +222,8 @@ export function initShift(){
     ${"123456789←0".split("").concat("OK").map(k=>'<button>'+k+'</button>').join("")}</div>
     <div id="voice-guide"><p>Mantén V o Hablar para transmitir. Los jugadores cercanos, incluido el celador, pueden oírte. <span id="radio-info"></span></p><button id="enable-voice">Activar micrófono</button></div>
   </dialog>`);
+  bindAction($("#objective"),()=>{if(state.me?.role==="survivor")showJournal();});
+  routePicker().onchange=()=>journal().close();
   initVoice();
   journal().onclose=()=>{if(playing() && !isTouch && !state.me?.caught)void canvas.requestPointerLock?.()?.catch(()=>{})};
   document.querySelectorAll<HTMLButtonElement>("#keypad button").forEach(btn=>btn.onclick=()=>digit(btn.textContent!));
@@ -213,7 +235,7 @@ export function initShift(){
   }
   window.addEventListener("blur",releaseAll);
   window.addEventListener("keydown",e=>{
-    if(e.repeat || e.altKey || e.ctrlKey || e.metaKey || $("#options").hasAttribute("open"))return;
+    if($("#pack").hasAttribute("open") || e.repeat || e.altKey || e.ctrlKey || e.metaKey || $("#options").hasAttribute("open"))return;
     if(journal().open){
       if(e.code==="KeyJ")journal().close();
       else if(terminal && !$("#keypad").hidden && (/^\d$/.test(e.key)||e.key==="Backspace"||e.key==="Enter")){

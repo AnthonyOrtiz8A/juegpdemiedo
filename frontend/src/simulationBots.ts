@@ -1,6 +1,6 @@
 import type { Socket } from "socket.io-client";
 import {
-  DRAWERS,generatorKey,BOUNDS, DOORS, EXIT_POINT, LOCKS, PANEL, PICKUP_LABELS, SPEED,
+  DRAWERS,drawerSide,generatorKey,BOUNDS, DOORS, EXIT_POINT, LOCKS, PANEL, PICKUP_LABELS, SPEED,
   collisionLayout, hasLineOfSight, inLight, powered, resolveMove, wardAt, wrapAngle, yawTo,
   type Point,
 } from "../../shared/map";
@@ -80,9 +80,11 @@ function mission(p: Actor, survivors: Actor[], room: RoomView): Goal {
   }
   for(const [i,d] of DRAWERS.slice(0,4).entries()){
     const slot=i>>1;
-    if(p!==team[slot%team.length] || room.shift.notes[slot] || room.shift.searched.includes(d.id)
-      || !room.cards.includes(slot?"amber":"blue"))continue;
-    return {...d,z:d.z+([0,3].includes(i)?-.84:.84),label:"Busca informe "+(slot?"B":"A")};
+    if(p!==team[slot%team.length] || room.shift.notes[slot])continue;
+    const report=room.pickups.find(o=>o.kind===(slot?"report-b":"report-a"));
+    if(report)return {...report,label:"Recoge "+PICKUP_LABELS[report.kind]};
+    if(room.shift.searched.includes(d.id) || !room.cards.includes(slot?"amber":"blue"))continue;
+    return {...d,z:d.z+drawerSide(i)*.84,label:"Busca informe "+(slot?"B":"A")};
   }
   if(powered(room.panel) && room.shift.notes.every(Boolean) && room.shift.exitIn<0 && p===team[0])
     return {...PANEL,id:"generator",label:"Activa generador"};

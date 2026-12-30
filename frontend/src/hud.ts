@@ -1,7 +1,7 @@
 import { REVIEW_CODE } from "../../shared/room";
 import { GATE_HITS, GATE_HIT_MS } from "../../shared/intro";
-import { airParts, cargoParts, pumpParts, humidTunnel, BIO_Z, colors, flights, stairAt, zone, floorNames, BIO, PSY, ROOF, PAD, DRAIN, documents } from "../../shared/expansion";
-import { ADRENALINE, DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, doorKey, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
+import { safeClues, airParts, cargoParts, pumpParts, humidTunnel, BIO_Z, colors, flights, stairAt, zone, floorNames, BIO, PSY, ROOF, PAD, DRAIN, documents } from "../../shared/expansion";
+import { placeOf,stationAt, ADRENALINE, DASH_COOLDOWN, SCARE_COOLDOWN, JAM_COOLDOWN, LAB, WEST_EDGE, EXIT_POINT, EXIT_RADIUS, PRACTICE_LEVELS, type TurnReport, doorKey, PICKUP_LABELS, PARTS, SCARE_MS, powered, roomName, wardAt, yawTo, BASE_EDGE, LANDING, MAX_LIVES, SECURITY_CAMERAS, wrapAngle } from "../../shared/map";
 import { $, drawIcons, isTouch, shell } from "./dom";
 import { getScene } from "./runtime";
 import { items, itemOrder, ownedItems, itemAction } from "./inventory";
@@ -413,7 +413,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
     for(const key of room.cards) own.push(colors[key][0].toUpperCase()+colors[key].slice(1));
     const cargo=cargoParts.filter(part=>room.extra?.carriers?.[part.id]===me.id);
     if(cargo.length)own.push(cargo.length===1?cargo[0].name:"Equipo ×"+cargo.length);
-    bag.hidden = !own.length;
+    bag.hidden = isTouch || !own.length;
     setText(bag, "Llevas " + own.join(" · "));
     const ready = room.shift.exitIn>=0;
     const bars=$("#progress-parts").children;
@@ -424,46 +424,53 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
       if(bars[i].className!==color) bars[i].className=color;
     }
     const survivors=room.players.filter(p=>p.role==="survivor" && !p.caught);
+    const looseReport=room.pickups.find(p=>p.kind==="report-a" || p.kind==="report-b");
+    const reportOnFloor=looseReport?"Recoge "+PICKUP_LABELS[looseReport.kind]+" · "+placeOf(looseReport):"";
     const ex=room.extra;
     if(ex){
       const has=(key:string)=>ex.done.includes(key);
       const notes=room.shift.notes;
-      const roof=section===ROOF, bio=section===BIO;
-      const destination=roof && ex.heliIn>=0 ? PAD : bio && has("sluice") ? DRAIN : ready ? EXIT_POINT :
-        ex.heliIn>=0 ? PAD : has("sluice") ? DRAIN : null;
-      const together=destination ? survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
-        Math.hypot(p.x-destination.x,p.z-destination.z)<EXIT_RADIUS).length : 0;
-      setText($("#objective"),destination ? (destination===PAD?"HELIPUERTO":destination===DRAIN?"TÚNEL":"URGENCIAS")+" · "+together+"/"+survivors.length :
-        "INFORMES "+notes.filter(Boolean).length+"/"+notes.length+" · PIEZAS "+total+"/5");
-      const gate=flights.find(f=>room.closed.includes(f.id) && Math.hypot(f.x-state.pos.x,f.z-state.pos.z)<3);
+      const route=$<HTMLSelectElement>("#route-choice").value;
+      const air=route==="air",drain=route==="drain";
+      const destination=air?(ex.heliIn>=0?PAD:null):drain?(has("sluice")?DRAIN:null):ready?EXIT_POINT:null;
+      const atExit=destination?survivors.filter(p=>!p.respawning && p.x!==null && p.z!==null &&
+        Math.hypot(p.x-destination.x,p.z-destination.z)<EXIT_RADIUS).length:0;
+      const count=notes.filter(Boolean).length+"/"+notes.length;
       const installed=airParts.filter(p=>has(p.mount)).length;
-      const radioReady=installed===airParts.length;
-      const airHint= !radioReady ? "Central −3 · "+installed+"/4 instalados · Consulta el diario" :
-        !powered(panel)?"Restaura la electricidad en el sótano":
-        !room.cards.includes("white")?"Tarjeta blanca en el archivo de Psiquiatría":
-        !notes.every(Boolean)?"Busca los informes para la radio":"Sintoniza la radio al sur de Contención −3";
-      const carryingValve=pumpParts.some(p=>ex.carriers?.[p.id]===me.id);
-      const tunnelHint=has("sluice")?"Crucen la compuerta y reúnanse al fondo":
-        has("chains")?state.pos.z<BIO_Z-50?
-          (survivors.length===1?"Gira una válvula":"Giren ambas válvulas a la vez")+" · Mantén "+(isTouch?"la mano":"E")+" 8 s":
-          "Busca la compuerta al fondo del laberinto":
-        !has("cutters")?ex.safe?.every(Boolean)?"Abre la caja fuerte al oeste":"Combinación en Farmacia y Quirófano":
-        !pumpParts.every(p=>has(p.mount))?"Instala las válvulas al este · Consulta el diario":
-        !powered(panel)?"Restaura la electricidad en el sótano":
-        !has("pump")?"Apaga las bombas al este":ex.drainIn>0?"Espera a que baje el agua":"Corta las cadenas del desagüe";
-      const hint=gate ? ex.disabled===gate.id?"Reja bloqueada · "+Math.ceil(ex.repairIn/1000)+" s":"Falta tarjeta "+colors[gate.key] :
-        bio && state.pos.z<=BIO_Z-36 ? tunnelHint :
-        ex.heliIn>=0 ? roof?"Reúnanse en la H del helipuerto":section===PSY?"Sube a la azotea por la sala 202":"Helipuerto · sube por Psiquiatría":
-        roof ? airHint :
-        bio && state.pos.z<BIO_Z-17 && state.pos.x<BIO-5 ? has("fuel")?"Vuelve a la central al sur":"Busca gasolina al fondo del túnel":
-        bio && state.pos.z<BIO_Z-13 ? tunnelHint :
-        bio && carryingValve ? "Instala la válvula junto a las bombas al este":
-        bio && cargo.length ? "Instala tu equipo en la central al sur · "+installed+"/4":
-        bio ? !has("fuel")?"Gasolina en el túnel oeste · Desagüe al norte":airHint :
-        section===PSY ? !room.cards.includes("purple")?"Busca la tarjeta morada en las celdas":!has("vault")?"Abre el archivo del fondo a la derecha":!has("antenna-b")?"Busca la antena B en el archivo":!room.cards.includes("white")?"Tarjeta blanca en el archivo":airHint :
-        ready?"Salida en Urgencias · extremo norte":has("chains")?"Túnel abierto · baja por Laboratorio −2":
-        carryingValve?"Lleva la válvula a las bombas de Contención −3":radioReady?airHint:cargo.length?"Lleva tu equipo a la central de −3":
-        powered(panel) && notes.every(Boolean)?"Teclado en la salida de Urgencias":"Escaleras en Preoperatorio y Laboratorio −2";
+      const valves=pumpParts.filter(p=>has(p.mount)).length;
+      const heading=air?"HELIPUERTO":drain?"DESAGÜE":"URGENCIAS";
+      const progress=destination?atExit+"/"+survivors.length+" en la salida":air?"Equipo "+installed+"/4 · Informes "+count:
+        drain?"Válvulas "+valves+"/2 · "+(has("cutters")?"Cizalla ✓":"Clave "+(ex.safe?.filter(Boolean).length??0)+"/2"):
+        "Informes "+count+" · Piezas "+total+"/5";
+      setText($("#objective"),heading+" · "+progress);
+      const powerHint=total<5?"Busca piezas para el generador · "+total+"/5":"Instala las piezas en el sótano";
+      const card=(kind:string)=>{
+        const item=room.pickups.find(p=>p.kind===kind);
+        return "Tarjeta "+colors[kind]+(item?" · "+placeOf(item):"");
+      };
+      const report=notes.findIndex(n=>!n);
+      const reportHint=reportOnFloor || (report===0&&!room.cards.includes("blue")?card("blue"):report===1&&!room.cards.includes("red")?card("red"):
+        "Informe · "+["Archivo","Laboratorio +1","Psiquiatría +2","Contención −3"][report]);
+      const gate=flights.find(f=>room.closed.includes(f.id) && Math.hypot(f.x-state.pos.x,f.z-state.pos.z)<3);
+      const remaining=(air?airParts:pumpParts).filter(p=>!has(p.mount));
+      const pending=remaining.find(p=>ex.carriers?.[p.id]===me.id)??remaining.find(p=>!has(p.id))??remaining[0];
+      function partHint(){
+        if(!pending)return "";
+        if(has(pending.id))return (air?"Central −3":"Bombas −3")+" · Instalar "+pending.name;
+        if("card" in pending && typeof pending.card==="string" && !room.cards.includes(pending.card))return card(pending.card);
+        if(pending.id==="antenna-b" && !has("vault"))return "Abre el archivo de Psiquiatría";
+        return pending.name+" · "+placeOf(stationAt(pending,ex));
+      }
+      const clue=safeClues.find(c=>!has(c.id));
+      const hint=gate?(ex.disabled===gate.id?"Reja bloqueada · "+Math.ceil(ex.repairIn/1000)+" s":card(gate.key)):
+        air?ex.heliIn>=0?"Sube a la H de la azotea":pending?partHint():!powered(panel)?powerHint:
+          !room.cards.includes("white")?card("white"):report>=0?reportHint:"Llama por la radio de Contención −3":
+        drain?has("sluice")?"Reúnanse tras la compuerta":has("chains")?(state.pos.z<BIO_Z-50 && section===BIO?
+          (survivors.length===1?"Gira una válvula":"Giren las dos válvulas")+" · 8 s":"Cruza el laberinto"):
+          pending?partHint():!powered(panel)?powerHint:!has("pump")?"Apaga las bombas en Contención":
+          clue?"Clave · "+placeOf(stationAt(clue,ex)):!has("cutters")?"Abre la caja fuerte al oeste de Contención":
+          ex.drainIn>0?"Drenando · "+Math.ceil(ex.drainIn/1000)+" s":"Corta las cadenas":
+        ready?"Reúnanse en Urgencias":report>=0?reportHint:!powered(panel)?powerHint:"Introduce el código en Urgencias";
       setText($("#route-hint"),hint);
       return;
     }
@@ -473,7 +480,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
       "Palanca "+found.lever+"/1 · Cable "+found.cable+"/1 · Switch "+found.switch+"/3");
     const [a,b]=room.shift.notes;
     const hint = state.pos.x<LAB.top ? "Sube al sótano por la compuerta" : ready ? (room.shift.exitIn>0?"Regresa a Urgencias · salida norte":"Reúnanse en la salida") :
-      !me.hasTablet && ward?.id==="w-c1-l"?"Activa las cámaras del equipo":
+      reportOnFloor?reportOnFloor:
       !a && room.cards.includes("blue")?"Registra los cajones de Archivo · 01":
       !b && room.cards.includes("amber")?"Registra el Laboratorio · 02":
       !a || !b?"Busca las tarjetas · Diario "+(a||b?"1":"0")+"/2":

@@ -1,4 +1,4 @@
-import type {Obstacle, Point, PickupSpawn} from "./map.js";
+import type {Obstacle, Point} from "./map.js";
 
 export type Mode="original"|"extended";
 export type ExtraCard="yellow"|"red"|"purple"|"white";
@@ -29,12 +29,12 @@ export const sluiceWheels=[-1,1].map((side,i)=>({
   id:"wheel-"+i,name:"Mantener para girar válvula "+(i?"B":"A"),x:BIO+side*3.8,z:BIO_Z-54.6,slot:undefined
 }));
 export const safeClues=[
-  {id:"safe-a",room:"Farmacia · 0",name:"Leer combinación A",x:12,z:-35.5,slot:undefined},
-  {id:"safe-b",room:"Quirófano · +1",name:"Leer combinación B",x:33.4,z:-28.5,slot:undefined}
+  {id:"safe-a",name:"Leer combinación A",x:12,z:-35.5,slot:undefined},
+  {id:"safe-b",name:"Leer combinación B",x:33.4,z:-28.5,slot:undefined}
 ];
 export const pumpParts=[
-  {id:"valve-a",name:"Válvula A",place:"Radiología · 0",x:12,z:-15,mount:"inlet",offset:6},
-  {id:"valve-b",name:"Válvula B",place:"Laboratorio · −2",x:-45,z:-23,mount:"outlet",offset:10}
+  {id:"valve-a",name:"Válvula A",x:12,z:-15,mount:"inlet",offset:6},
+  {id:"valve-b",name:"Válvula B",x:-45,z:-23,mount:"outlet",offset:10}
 ];
 export function humidTunnel(p:Point){
   const width=p.z>BIO_Z-36?2:12;
@@ -47,6 +47,7 @@ export function humidityOut(p:Point,now:number){
 }
 export const FLIGHT=60000, SABOTAGE=12000, RECHARGE=40000;
 export interface ExpansionView {
+  sites?:Record<string,number>;
   done:string[];
   carriers?:Record<string,string>;
   safe?:string[];
@@ -60,10 +61,10 @@ export interface ExpansionView {
 }
 // El equipo transporta cada pieza hasta su propio soporte en la central de −3.
 export const airParts=[
-  {id:"antenna-a",name:"Antena A",place:"Mantenimiento · 0",card:"yellow",x:-12,z:-6,mount:"mast-a",offset:-4.5},
-  {id:"transceiver",name:"Radio de rescate",place:"Archivo · 0",card:"blue",x:-11.5,z:-22,mount:"console",offset:-1.5},
-  {id:"antenna-b",name:"Antena B",place:"Archivo secreto · +2",card:"purple",x:PSY+5,z:-16,mount:"mast-b",offset:1.5},
-  {id:"fuel",name:"Gasolina",place:"Túnel oeste · −3",card:"red",x:BIO-10,z:BIO_Z-31,mount:"tank",offset:4.5}
+  {id:"antenna-a",name:"Antena A",card:"yellow",x:-12,z:-6,mount:"mast-a",offset:-4.5},
+  {id:"transceiver",name:"Radio de rescate",card:"blue",x:-11.5,z:-22,mount:"console",offset:-1.5},
+  {id:"antenna-b",name:"Antena B",card:"purple",x:PSY+5,z:-16,mount:"mast-b",offset:1.5},
+  {id:"fuel",name:"Gasolina",card:"red",x:BIO-10,z:BIO_Z-31,mount:"tank",offset:4.5}
 ];
 export const cargoParts: (typeof airParts[number] | typeof pumpParts[number])[]=[...airParts,...pumpParts];
 export const centralZ=BIO_Z+6;
@@ -77,7 +78,7 @@ export function radioRequirement(done:string[],power:boolean,cards:string[]){
   const missing=airParts.find(part=>!done.includes(part.mount));
   if(missing)return "Falta instalar en la central · "+missing.name;
   if(!power)return "Restaura la electricidad en el sótano.";
-  if(!cards.includes("white"))return "Busca la tarjeta blanca en el archivo de Psiquiatría.";
+  if(!cards.includes("white"))return "Busca la tarjeta blanca para usar la radio.";
   return "";
 }
 
@@ -170,16 +171,4 @@ for(const f of flights){
   const start=f.id==="ward"?-35:-25,end=f.id==="ward"?-7:-15;
   block("north",f.x,(start+f.z-HALF_STAIR)/2,.32,f.z-HALF_STAIR-start);
   block("south",f.x,(end+f.z+HALF_STAIR)/2,.32,end-f.z-HALF_STAIR);
-}
-export function expandedLoot(items:PickupSpawn[],rng=Math.random){
-  const choose=(points:Point[])=>points[Math.floor(rng()*points.length)];
-  // Cada llave se genera antes del acceso que protege.
-  const result=items.map(p=>p.kind==="amber"?{...p,kind:"red" as const}:p);
-  function card(kind:ExtraCard,points:Point[]){
-    result.push({id:"access-"+kind,kind,...choose(points)});
-  }
-  card("yellow",[{x:-6,z:6},{x:0,z:-9},{x:0,z:-16}]);
-  card("purple",[{x:PSY-7,z:1},{x:PSY-8,z:-8},{x:PSY+7,z:-6}]);
-  card("white",[{x:PSY+6,z:-19},{x:PSY+9,z:-17},{x:PSY+6,z:-13}]);
-  return result;
 }

@@ -10,6 +10,8 @@ import { bindNetwork } from "./network";
 import { setScene } from "./runtime";
 import { HospitalScene } from "./scene";
 import { state } from "./state";
+import { initPack } from "./pack";
+import { initBook } from "./book";
 import { initShift } from "./shift";
 import * as game from "./game";
 
@@ -21,6 +23,8 @@ app.innerHTML = APP_MARKUP;
 initControls();
 initOptions();
 initShift();
+initBook();
+initPack(game.selectItem,game.joinRoom);
 drawIcons();
 shell.classList.toggle("touch-device", isTouch);
 if (isTouch) matchMedia("(orientation: portrait)").addEventListener("change", resetInput);
@@ -40,6 +44,7 @@ initInput({
   toggleTablet: game.toggleTablet,
   closeTablet: game.closeTablet,
   interact: game.interact,
+  aimTouch: game.aimTouch,
   signal: game.signalTeam,
   healSelf: game.healSelf,
   giveMedkit: game.giveMedkit,

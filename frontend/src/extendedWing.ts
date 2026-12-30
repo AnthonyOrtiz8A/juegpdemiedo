@@ -1,6 +1,6 @@
 import * as T from "three";
-import {airParts, pumpParts, safeClues, sluiceWheels, DRAIN_END, DRAIN_MS, centralZ, PSY, ROOF, BIO, zone, gates, flights, stairWalls, RUN, BIO_Z, HALF_STAIR, type ExpansionView, stations, extensionWalls} from "../../shared/expansion";
-import {floorY, RISE, DOORS, doorKey} from "../../shared/map";
+import {cargoParts, airParts, pumpParts, safeClues, sluiceWheels, DRAIN_END, DRAIN_MS, centralZ, PSY, ROOF, BIO, zone, gates, flights, stairWalls, RUN, BIO_Z, HALF_STAIR, type ExpansionView, stations, extensionWalls} from "../../shared/expansion";
+import {stationAt, floorY, RISE, DOORS, doorKey} from "../../shared/map";
 import {batchHospital} from "./hospital";
 
 type Mat=T.Material;
@@ -180,6 +180,8 @@ function galleries(b:ReturnType<typeof draw>){
   sign("SALIDA",0,1.74,DRAIN_END+.24,2.22,0,"#afffd3");
 }
 
+// Los objetos móviles se crean una vez en el grupo global, aunque cambien de planta.
+const movable=new Set([...cargoParts,...safeClues].map(p=>p.id));
 function build(section:number){
   const group=new T.Scene(),{box,cyl,oval,sign,mesh}=draw(group);
   const moving=new T.Group(),parts=draw(moving);
@@ -429,7 +431,7 @@ function build(section:number){
     if(!section)b.sign("MANTENIMIENTO",0,1.98,-.23,w*.86,Math.PI,"#ffda64");
     shutters.set(g.id,door);moving.add(door);
   }
-  for(const s of stations.filter(s=>zone(s.x)===section && !["chains","vault"].includes(s.id))){
+  for(const s of stations.filter(s=>(movable.has(s.id)?section===0:zone(s.x)===section) && !["chains","vault"].includes(s.id))){
     const obj=new T.Group(),b=draw(obj);
     obj.position.set(s.x-section,floorY(s.x)-(section?floorY(section):0),s.z-dz);
     const mount=airParts.find(p=>s.id===p.mount);
@@ -576,7 +578,12 @@ export class ExtendedWing{
       door.visible=door.position.y<3.8;
     }
     for(const [id,device] of v.devices){
-      const slot=stations.find(s=>s.id===id)?.slot;
+      const station=stations.find(s=>s.id===id)!;
+      if(movable.has(id)){
+        const site=stationAt(station,ex);
+        device.position.set(site.x,floorY(site.x)+(id==="transceiver"?.34:0),site.z);
+      }
+      const slot=station.slot;
       device.visible=!ex.done.includes(id) && (slot===undefined || slot<this.reports);
     }
     for(const [id,obj] of v.installed){

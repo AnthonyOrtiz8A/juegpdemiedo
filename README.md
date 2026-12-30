@@ -2,6 +2,25 @@
 
 Juego de terror cooperativo en primera persona para navegador. El frontend está en `frontend/`, el servidor multijugador en `backend/` y el mapa y las constantes compartidas en `shared/` (única fuente de verdad para ambos lados).
 
+## Diario y misiones
+
+En la entrada, **Diario** muestra objetos, logros y escapes. En una partida, abre **Diario** con **J** o el botón del libro. **Objetos** muestra la colección y las instrucciones de uso. Los logros y escapes se consultan al volver al menú.
+
+En **Con extensiones**, selecciona la ruta en el diario. A la izquierda verás el contador de la ruta, las cinco marcas del generador y una pista para el siguiente objetivo. Toca el objetivo para volver al diario. Cada jugador puede cambiar de ruta sin cerrar las demás salidas. En **Original** se sigue Urgencias.
+
+Abre la **mochila** con **I** en PC o con el botón de la esquina inferior izquierda en móvil para ver las imágenes y cantidades de lo que llevas y los recursos compartidos. Selecciona un objeto utilizable para equiparlo.
+
+En móvil, toca directamente un objeto, una puerta o un punto de interacción al alcance. Arrastra para mirar y mantén pulsada una válvula para girarla. El celador puede pulsar **Y** o **Rastrear** para ver durante 5 segundos la dirección del superviviente vivo más cercano al activar la habilidad, incluso si está escondido. Se recarga en 35 segundos.
+
+### Guardar el diario en Neon
+
+1. Ejecuta el contenido de [backend/neon.sql](backend/neon.sql) en el editor SQL de la base PostgreSQL que uses en Neon. Puedes volver a ejecutarlo sin borrar el progreso.
+2. Guarda la cadena de conexión de esa misma base como **DATABASE_URL** en las variables de entorno del servidor backend. Conserva las opciones de conexión de Neon. Mantén la cadena fuera del frontend, del repositorio y de las variables públicas VITE.
+3. Reinicia el backend. Para desarrollo local en PowerShell, define `$env:DATABASE_URL` en la sesión antes de iniciar `npm run dev`. El pie del diario muestra el estado de conexión.
+4. Desbloquea un objeto y comprueba el registro en Neon con `SELECT entrada, desbloqueado_en FROM pasillo_diario ORDER BY desbloqueado_en DESC LIMIT 10`.
+
+El perfil es anónimo y pertenece a ese navegador y sitio. Cambiar el nombre no cambia el perfil. Borrar los datos del sitio o cambiar de dispositivo genera otro perfil. La base guarda un identificador derivado de la clave local y una fila por descubrimiento, uso, logro o salida. El servidor concede las entradas al validar las acciones. Sin conexión a Neon se conserva el progreso en el navegador. Las entradas conseguidas sin base de datos no se importan desde el cliente al servidor. Al repetir una acción con Neon disponible, el servidor registra el desbloqueo.
+
 ## Todos contra el bot
 
 Crea una sala en Original o Con extensiones e invita al grupo. Cuando haya al menos dos personas, el anfitrión puede elegir **Todos contra el bot** en **Monstruo** y seleccionar Exploración, Normal o Pesadilla. Todos los jugadores serán supervivientes. El menú de pausa deja la partida en marcha. Si el anfitrión sale, otro jugador asume su lugar.
@@ -31,7 +50,7 @@ Elige **Original** o **Con extensiones**, escribe **35699** en **Código de sala
 
 ## Modos de partida
 
-Antes de pulsar **Crear sala** o **Jugar solo**, selecciona **Original** (predeterminado) o **Con extensiones**. Quien entra por código recibe el modo de la sala. Volver al vestíbulo conserva la elección y una partida nueva vuelve a sortear las tarjetas y los dígitos. Para cambiar de modo, sal de la sala y crea otra.
+Antes de pulsar **Crear sala** o **Jugar solo**, selecciona **Original** (predeterminado) o **Con extensiones**. En **Salas disponibles**, toca **Unirme** en la sala del anfitrión. La lista se actualiza al entrar o salir jugadores y excluye las prácticas y partidas en curso. También puedes seguir usando el código. Al entrar se aplica el modo del anfitrión. Volver al vestíbulo conserva la elección y una partida nueva vuelve a repartir los objetos y a sortear los dígitos. Las tarjetas y la tableta se encuentran sin abrir accesos restringidos. Los cajones de informes, máquinas y soportes permanecen en su sitio. Para cambiar de modo, sal de la sala y crea otra.
 
 En **Original** se mantienen las dos tarjetas, los dos informes y la salida de Urgencias con el teclado en el generador. Las instrucciones de la sección «Cómo escapar» describen ese modo.
 
@@ -45,7 +64,7 @@ En **Con extensiones**, pulsa **J** o toca **Diario** para consultar las tres ru
 
 ### Central de rescate
 
-Busca la antena A en Mantenimiento (amarilla) y la radio de rescate en Archivo (azul), en la planta baja. Sube por Preoperatorio al archivo secreto de Psiquiatría +2 (morada) para encontrar la antena B y la tarjeta blanca. Las radios de voz de Recepción siguen sirviendo para hablar entre jugadores.
+Consulta el diario para ubicar las dos antenas y la radio de rescate. Necesitas la tarjeta amarilla para la antena A, la azul para la radio y la morada para abrir el archivo secreto de Psiquiatría +2 antes de recoger la antena B. Las radios de voz de Recepción siguen sirviendo para hablar entre jugadores.
 
 Baja por el laboratorio con la tarjeta roja y busca gasolina en el túnel de servicio al oeste de Contención −3. Puedes recorrerlo sin abrir las cadenas del desagüe. Cada jugador debe llevar lo que recogió a la central, al sur de esa planta, e instalarlo en el soporte correspondiente. El diario muestra quién lleva cada pieza. Si alguien queda eliminado o abandona la partida, sus piezas pasan a un superviviente.
 
@@ -53,7 +72,7 @@ Restaura la electricidad en el sótano con la palanca, el cable y tres switches.
 
 ### Desagüe de Contención
 
-1. Recoge la válvula A en Radiología (0) y la B en Laboratorio (−2). Lee las mitades de la combinación en Farmacia (0) y Quirófano (+1). El diario del equipo guarda las cifras y muestra quién lleva cada válvula.
+1. Busca las válvulas A y B y las dos mitades de la combinación. El diario indica sus ubicaciones en esta partida. También guarda las cifras y muestra quién lleva cada válvula.
 2. Restaura la electricidad del sótano. Baja por el Laboratorio con la tarjeta roja. Cada jugador instala la válvula que lleva junto al panel de bombas al este de Contención (−3). Al apagar las bombas empieza el drenaje de 40 segundos.
 3. Abre la caja fuerte al oeste de Contención con los cuatro dígitos en orden A → B. Puedes hacerlo mientras baja el agua. La cizalla queda disponible para el equipo.
 4. Corta las cadenas y busca la compuerta en el laberinto. La humedad hace parpadear las linternas dentro del desagüe.
@@ -112,7 +131,7 @@ El pasillo de Urgencias conecta las salas Oeste (azul) y Este (naranja). Las dos
 
 Cada superviviente puede saltar la introducción con **Espacio** o **Saltar intro**. La transmisión sigue sonando mientras juega. El celador rompe el cristal a los 14 segundos y recibe el control dentro de la cámara de aislamiento. Los humanos que no hayan saltado la presentación quedan protegidos hasta el final de la transmisión de 33 segundos.
 
-Los supervivientes empiezan en la sala de control de Oeste 1. Recoge la tableta frente a los monitores con E o con el botón Recoger. Una sola recogida da acceso a todo el equipo durante la partida. El celador empieza en el Laboratorio 02 del nivel −2. Acércate a la compuerta, mírala y golpéala tres veces con **Q**, clic izquierdo o **Golpear** en móvil. La escalera queda abierta para todos. En práctica, el celador controlado por el juego rompe la compuerta por su cuenta. El celador no tiene acceso a la tableta.
+Los supervivientes empiezan en la sala de control de Oeste 1. Al saltar la introducción, la transmisión continúa en las pantallas y se atenúa entre 2 y 15 metros. Busca la tableta y recógela con E o con el botón Recoger. Una sola recogida da acceso a todo el equipo durante la partida. El celador empieza en el Laboratorio 02 del nivel −2. Acércate a la compuerta, mírala y golpéala tres veces con **Q**, clic izquierdo o **Golpear** en móvil. La escalera queda abierta para todos. Si el celador no rompe la compuerta en los 90 segundos tras romperse el cristal, se abre automáticamente. En práctica, el celador controlado por el juego rompe la compuerta por su cuenta. El celador no tiene acceso a la tableta.
 
 Selecciona Tableta y pulsa Cámaras o usa Tab en PC. Los canales del 1 al 8 muestran Control, Pasillo, Radiología, Morgue, Salida, Cirugía, Generador y Laboratorio 02. Puedes cambiar de canal tocando la pantalla, con las flechas o con las teclas del 1 al 8. Arrastra para orientar la cámara y pulsa Z o toca 2× para acercarte. Volver a seleccionar el canal restablece su vista. Cada participante usa su propia batería. Con una carga completa puedes usar la linterna 90 segundos o las cámaras 78 segundos. Puedes consultar las cámaras bajo una cama o dentro de un armario. La tableta consume batería también en el escondite y se cierra si el celador te saca. Mientras miras las cámaras, la linterna se apaga para evitar un consumo doble. Mientras consultas las cámaras, tu personaje se queda quieto y puede ser atacado. Cierra con Tab, Esc o la X.
 
@@ -123,8 +142,8 @@ El celador es visible a cualquier distancia si nada obstruye la vista.
 Las cinco marcas de progreso se llenan en naranja al encontrar piezas y en verde al instalarlas. Cuando hay corriente, el contador indica cuántos supervivientes están en la salida.
 
 1. Recoge la palanca, un rollo de cable y tres switches. Las piezas cambian de posición al comenzar cada partida.
-2. Encuentra la tarjeta azul en Control o Mantenimiento y la ámbar en Cirugía. Tu equipo comparte las tarjetas.
-3. Examina con **E** los cajones iluminados de Archivo (azul, planta 01) y Laboratorio (ámbar, planta 02). Los informes A y B contienen dos cifras cada uno. Pulsa **J** o toca **Diario** para consultarlos. El diario no pausa la partida.
+2. Busca las tarjetas azul y ámbar en las zonas de acceso libre. Tu equipo comparte las tarjetas.
+3. Examina con **E** los cajones iluminados de Archivo (azul, planta 01) y Laboratorio (ámbar, planta 02). Si sale una carpeta, recógela del suelo con **E** o **Recoger**. Solo entonces se guardan sus dos cifras en el diario del equipo. Las radios y los suministros de otros cajones también se recogen del suelo. Pulsa **J** o toca **Diario** para consultarlos. El diario no pausa la partida.
 4. Baja por Mantenimiento o Morgue. Sigue las líneas naranjas hasta el tablero frente a la turbina. La persona con la palanca abre la tapa. Después, cada jugador instala sus piezas con **E**.
 5. Interactúa otra vez con el generador. Teclea los cuatro dígitos siguiendo el orden de los relés y pulsa **OK** o Intro. Una combinación incorrecta hace ruido.
 6. Sobrevive a la alarma de 25 segundos. Reúne a todos los supervivientes vivos en la salida del extremo norte de Urgencias. Puedes llegar antes de que termine la cuenta atrás.

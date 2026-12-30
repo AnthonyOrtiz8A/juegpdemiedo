@@ -1,3 +1,4 @@
+import {profile} from "./profile";
 import { expandSnapshot, snapshotVersion } from "../../shared/snapshot";
 import type {Difficulty, TeamSignal, TurnReport} from "../../shared/map";
 import {options} from "./preferences";
@@ -117,27 +118,27 @@ const envUrl = import.meta.env.VITE_SERVER_URL as string | undefined;
 const endpoint = new URL(envUrl?.trim() || `${window.location.protocol}//${window.location.hostname}:3001`);
 const socketPath = endpoint.pathname.replace(/\/+$/, "") ||
   (endpoint.hostname.endsWith(".vercel.app") ? "/api/game" : "/socket.io");
-export function connectPlayer(): Socket {
+export function connectPlayer(owner=false): Socket {
   return io(endpoint.origin, {
     path: socketPath,
     addTrailingSlash: socketPath !== "/api/game",
     transports: ["websocket"],
-    auth: { snapshot: snapshotVersion },
+    auth: { snapshot: snapshotVersion, profile:owner?profile:undefined },
     forceNew: true,
     timeout: 8000,
     reconnectionAttempts: Infinity,
     reconnectionDelayMax: 3500,
   });
 }
-export const socket = connectPlayer();
+export const socket = connectPlayer(true);
 
 export function socketId(): string | undefined {
   return socket.id;
 }
 
 export const net = {
-  createRoom(name: string, mode:import("../../shared/expansion").Mode, acknowledge: (result: ActionResult) => void): void {
-    socket.emit("room:create", {name,mode}, acknowledge);
+  createRoom(name: string, mode:import("../../shared/expansion").Mode, solo:boolean, acknowledge: (result: ActionResult) => void): void {
+    socket.emit("room:create", {name,mode,solo}, acknowledge);
     socket.emit("profile:set",options.look);
   },
   joinRoom(code: string, name: string, acknowledge: (result: ActionResult) => void): void {
@@ -280,6 +281,10 @@ export function bindNetwork(handlers: NetworkHandlers): void {
       showToast(PICKUP_LABELS[event.kind]+" · Acceso para todo el equipo",3000);
     } else if (event.kind==="blue" || event.kind==="amber") {
       showToast(PICKUP_LABELS[event.kind]+" · acceso a "+(event.kind==="blue"?"Archivo":"Laboratorio")+" para todo el equipo.");
+    } else if ((event.kind==="report-a" || event.kind==="report-b") && state.me?.role==="survivor") {
+      showToast(PICKUP_LABELS[event.kind]+" · Código guardado en el diario del equipo.");
+    } else if (event.kind==="radio" && state.me?.role==="survivor") {
+      showToast("Radios disponibles para el equipo. Ya pueden hablar a distancia.");
     } else if (event.kind === "tablet" && state.me?.role === "survivor") {
       showToast("Cámaras disponibles para todo el equipo. " + (isTouch ? "Elige Tableta y toca Cámaras." : "Pulsa Tab."),3200);
     } else {

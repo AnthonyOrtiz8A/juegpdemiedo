@@ -13,7 +13,7 @@ import { serviceWing, WingMotion } from "./wing";
 import { addLaboratory } from "./labEscape";
 import { batchHospital, makeDrape, monitor } from "./hospital";
 import * as THREE from "three";
-import { collisionLayout, powered, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
+import { collisionLayout, powered, DRAWER_FLIGHT_MS, DRAWERS, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 import type { PickupKind, PickupView, PlayerView, RoomView, Role } from "./types";
 
@@ -1597,8 +1597,23 @@ export class HospitalScene {
     for (const item of items) {
       if (this.pickups.has(item.id)) continue;
       const mesh = this.makePickup(item.kind);
-      mesh.userData.baseY = floorY(item.x)+pickupHeight(item.kind);
-      mesh.userData.fixed = item.kind === "tablet";
+      const drop=item.id.startsWith("drawer:")?DRAWERS.find(d=>d.id===item.id.slice(7)):undefined;
+      mesh.userData.baseY = floorY(item.x)+pickupHeight(item.kind,item.id);
+      mesh.userData.fixed = item.kind === "tablet" || !!drop;
+      if(drop){
+        const side=Math.sign(item.z-drop.z);
+        const model=mesh.children[0];
+        model.rotation.order="YXZ";
+        model.rotation.y=(side<0?Math.PI:0)+.22;
+        model.rotation.x=-Math.PI/2+.13;
+        if(item.flightMs){
+          mesh.userData.toss={
+            end:performance.now()+item.flightMs,
+            x:item.x,z:item.z,dx:drop.x-item.x,dz:drop.z+side*.51-item.z,
+            height:.91-pickupHeight(item.kind,item.id),side
+          };
+        }
+      }
       mesh.userData.phase=item.x*.8+item.z*1.74;
       mesh.position.set(item.x, mesh.userData.baseY, item.z);
       this.scene.add(mesh);
@@ -1727,9 +1742,21 @@ export class HospitalScene {
       }
     }
     for (const mesh of this.pickups.values()) {
+      const toss=mesh.userData.toss;
+      if(toss){
+        const t=1-THREE.MathUtils.clamp((toss.end-performance.now())/DRAWER_FLIGHT_MS,0,1);
+        const u=Math.min(1,t/.82);
+        const hop=.052*pulse(t,.82,.90,1);
+        mesh.position.set(toss.x+toss.dx*(1-u),
+          mesh.userData.baseY+toss.height*(1-u)+4.905*(.82*DRAWER_FLIGHT_MS/1000)**2*u*(1-u)+hop,
+          toss.z+toss.dz*(1-u));
+        mesh.children[0].rotation.x=-Math.PI/2+.13+.68*Math.sin(Math.PI*u);
+        mesh.children[0].rotation.y=(toss.side<0?Math.PI:0)+.22+.82*(1-u);
+        if(t>=1)delete mesh.userData.toss;
+      }
       const label: THREE.Sprite = mesh.userData.label;
       const distance = this.camera.position.distanceTo(mesh.position);
-      label.visible = distance<8 && distance>2 && !this.nightLight.visible;
+      label.visible = !toss && distance<8 && distance>2 && !this.nightLight.visible;
       const width = Math.max(.29, Math.min(1.65,distance*Math.min(.35,this.camera.aspect*.55)));
       label.scale.set(width,width/4.8,1);
       if (!mesh.userData.fixed && !this.steady) {

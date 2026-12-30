@@ -11,8 +11,10 @@ export const snapshotVersion = "rows2";
 export function packPlayer(player: Record<typeof playerFields[number], unknown>) {
   return playerFields.map(key => player[key]);
 }
-export function packPickup(item: Record<typeof pickupFields[number], unknown>) {
-  return pickupFields.map(key => item[key]);
+export function packPickup(item: Record<typeof pickupFields[number], unknown> & {flightMs?:number}) {
+  const row=pickupFields.map(key => item[key]);
+  if(item.flightMs)row.push(item.flightMs);
+  return row;
 }
 function unpack(fields: readonly string[], row: unknown[]) {
   const result: Record<string, unknown> = {};
@@ -24,6 +26,11 @@ export function expandSnapshot<T extends {players: unknown[], pickups: unknown[]
   return {
     ...room,
     players: room.players.map(row => unpack(playerFields, row as unknown[])),
-    pickups: room.pickups.map(row => unpack(pickupFields, row as unknown[]))
+    pickups: room.pickups.map(value=>{
+      const row=value as unknown[];
+      const item=unpack(pickupFields,row);
+      if(row.length>pickupFields.length)item.flightMs=row[pickupFields.length];
+      return item;
+    })
   };
 }

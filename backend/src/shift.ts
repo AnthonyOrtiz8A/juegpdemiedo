@@ -1,4 +1,4 @@
-import { BOT_BLACKOUT_DELAY, EXIT_DELAY, HAZARDS, DRAWERS, TIPPABLE, generatorKey, type ShiftView } from "../../shared/map.js";
+import { BOT_BLACKOUT_DELAY, EXIT_DELAY, HAZARDS, DRAWERS, TIPPABLE, generatorKey, type DrawerItem, type ShiftView } from "../../shared/map.js";
 
 export const JAM_DURATION=8500, JAM_FLICKER_MS=5000, JAM_PULSES=5;
 export function jamPhase(remaining:number){
@@ -33,19 +33,21 @@ export class Shift {
   nextTry=0;
   slowedUntil=0;
 
-  search(index:number) {
-    this.searched.push(DRAWERS[index].id);
+  search(index:number):DrawerItem|null {
+    const drawer=DRAWERS[index];
+    if(!drawer || this.searched.includes(drawer.id))return null;
+    this.searched.push(drawer.id);
     const slot=this.files.indexOf(index);
-    if(slot>=0) {
-      this.notes[slot]=String(Math.floor(Math.random()*90)+10);
-      return "Informe "+(slot?"B":"A")+" · "+this.notes[slot]+" · Copiado al diario del equipo.";
-    }
-    if(index<4) return "Carpeta vacía. Busca en el otro cajón de esta sala.";
-    if(DRAWERS[index].id==="radio"){
-      this.radio=true;
-      return "Radios de guardia para el equipo. Usa la voz a distancia.";
-    }
-    return "";
+    if(slot>=0)return slot===0?"report-a":"report-b";
+    if(index<4)return null;
+    if(drawer.id==="radio")return "radio";
+    return Math.random()<.5?"medkit":"flare";
+  }
+
+  collectReport(kind:"report-a"|"report-b"){
+    const slot=kind==="report-a"?0:1;
+    this.notes[slot] ||= String(Math.floor(Math.random()*90)+10);
+    return this.notes[slot];
   }
 
   startExit(input:unknown,now:number) {

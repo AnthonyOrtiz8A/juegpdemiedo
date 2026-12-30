@@ -1,3 +1,4 @@
+import { Box3, Raycaster, Vector2, Vector3 } from "three";
 import { REVIEW_CODE } from "../../shared/room";
 import { startReview } from "./review";
 import { GATE_HITS } from "../../shared/intro";
@@ -9,7 +10,7 @@ import { createMeter } from "./meter";
 import {options} from "./preferences";
 import { syncShift, peek, shiftAction, showJournal } from "./shift";
 import { stations, colors, zone, radioRequirement, stationHeight } from "../../shared/expansion";
-import { ADRENALINE, nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
+import { stationAt, ADRENALINE, nearStand, DRAWERS, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
 import { soundStep, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
 import { $, canvas, isTouch, shell } from "./dom";
@@ -116,6 +117,7 @@ export function enterPhase(next: GamePhase): void {
   state.phase = next;
   if (next === "playing" && previous !== "playing") {
     state.simReady = false;
+    $<HTMLSelectElement>("#route-choice").value="main";
     state.tabletCam = 0;
     state.watchId="";
     state.vault = null;
@@ -182,6 +184,7 @@ export function renderRoom(next: RoomView): void {
     state.vault=null;
     closeTablet();
     if(next.duel){
+      $<HTMLDialogElement>("#archive").close();
       $<HTMLDialogElement>("#journal").close();
       $<HTMLDialogElement>("#options").close();
       if(state.paused && !next.practice)setPaused(false);
@@ -195,7 +198,7 @@ export function renderRoom(next: RoomView): void {
   syncIntro(next.introMs ?? 0,scene,next.radioMs,state.me?.role==="monster");
   if (radioEnded && next.practice && state.paused && next.phase==="playing") socket.emit("practice:pause",true);
   if (leavingIntro) {
-    if(next.extra && state.me?.role==="survivor")hud.showToast("Tres rutas de escape · "+next.shift.notes.length+" informes para Urgencias. Consulta el diario.",5000);
+    if(next.extra && state.me?.role==="survivor")hud.showToast(isTouch?"Toca el objetivo o Diario para elegir tu ruta.":"Pulsa J para elegir tu ruta de escape.",5000);
     if(state.me?.role==="monster" && next.phase==="playing")scene.shatterGlass();
     resetInput();
     if (next.practice && document.hidden && next.phase==="playing") setPaused(true);
@@ -309,7 +312,7 @@ export function createRoom(solo = false): void {
   if(review)return;
   unlockAudio();
   const mode=extendedSelected()?"extended":"original";
-  net.createRoom($<HTMLInputElement>("#player-name").value, mode, (result) => {
+  net.createRoom($<HTMLInputElement>("#player-name").value, mode, solo, (result) => {
     if (result.ok && solo) startGame();
     if (!result.ok) hud.showToast(result.message ?? "No se pudo crear la sala.");
   });
@@ -414,19 +417,41 @@ function pickupTarget(item: { id: string; kind: PickupKind; x: number; z: number
     width: item.kind === "tablet" ? 0.72 : 0.62,
     depth: item.kind === "tablet" ? 0.5 : 0.62,
     height: 0.62,
-    y: pickupHeight(item.kind),
+    y: pickupHeight(item.kind,item.id),
     color: item.kind === "adrenaline" ? 0x45ffe0 : item.kind === "tablet" ? 0x9fbe96 : 0xd59a68,
     pickupId: item.id,
   }, distance, REACH.pickup);
 }
 
-function updateInteractionTarget(): void {
+const touchRay=new Raycaster(), hitBox=new Box3(), hitPoint=new Vector3();
+export function aimTouch(x:number,y:number):boolean{
+  if(!playing() || review || state.tabletOpen || state.me?.hidden || $("#journal").hasAttribute("open"))return false;
+  const rect=canvas.getBoundingClientRect();
+  touchRay.setFromCamera(new Vector2((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height),getScene().camera);
+  return !!updateInteractionTarget(true);
+}
+function updateInteractionTarget(touch=false) {
+  const aim=touch?(x:number,z:number,_y:number,max=OUTLINE_RANGE,ignore?:string)=>{
+    const d=Math.hypot(state.pos.x-x,state.pos.z-z);
+    return d<=max && hasLineOfSight(state.pos.x,state.pos.z,x,z,ignore,layout)?d:null;
+  }:aimDistance;
   const { me, room, pos } = state;
   let target: InteractionTarget | null = null;
   let best = Infinity;
   // Use the same ranking for the outline, the touch label and the actual action.
   // In reach beats far away; within reach, prefer what's under the crosshair.
   function offer(candidate: InteractionTarget, bias = 0): void {
+    if(touch){
+      if(!candidate.reachable || candidate.kind==="drop")return;
+      const {x,z,width,height,depth}=candidate,y=floorY(x)+candidate.y;
+      hitBox.min.set(x-width/2,y-height/2,z-depth/2);
+      hitBox.max.set(x+width/2,y+height/2,z+depth/2);
+      hitBox.expandByScalar(.045);
+      if(!touchRay.ray.intersectBox(hitBox,hitPoint))return;
+      const score=hitPoint.distanceTo(touchRay.ray.origin)+(candidate.pickupId?-.22:0);
+      if(score<best){best=score;target=candidate;}
+      return;
+    }
     const dx = candidate.x-pos.x, dz = candidate.z-pos.z;
     const facing = (-Math.sin(state.yaw)*dx-Math.cos(state.yaw)*dz)/Math.max(.001,Math.hypot(dx,dz));
     const score = (candidate.reachable ? 0 : 12) + (1-facing)*1.55 + candidate.distance + bias;
@@ -443,9 +468,9 @@ function updateInteractionTarget(): void {
         if (beast?.x != null && beast.z != null) {
           const distance = Math.hypot(beast.x-pos.x,beast.z-pos.z);
           if (distance<=ADRENALINE.reach && hasLineOfSight(pos.x,pos.z,beast.x,beast.z,undefined,layout)) {
-            return presentTarget(withReach({id:"rescue:"+room.rescueId, rescueId:room.rescueId,
+            offer(withReach({id:"rescue:"+room.rescueId, rescueId:room.rescueId,
               action:"E",label:"Empujar al monstruo",x:beast.x,z:beast.z,y:1.1,
-              width:1,height:2.2,depth:1,color:0x45ffe0},distance,ADRENALINE.reach));
+              width:1,height:2.2,depth:1,color:0x45ffe0},distance,ADRENALINE.reach),-10);
           }
         }
       }
@@ -457,20 +482,21 @@ function updateInteractionTarget(): void {
       const equipment=(kind:string,id:string,x:number,z:number,y:number,label:string,reach:number,size:number)=>{
         const distance=Math.hypot(x-pos.x,z-pos.z);
         if(distance>4.5 || !hasLineOfSight(pos.x,pos.z,x,z,undefined,layout)) return;
-        if(distance>.9 && aimDistance(x,z,y,4.5)===null) return;
+        if(distance>.9 && aim(x,z,y,4.5)===null) return;
         offer(withReach({id:kind+":"+id,action:"E",label,x,z,y,width:size,depth:size,height:size,
           color:0x9addca,job:{kind,target:id}},distance,reach),-.65);
       };
       if(!me.carrying){
         const ex=room.extra;
         if(ex && (!monster || room.gateHits===undefined)){
-          if(!monster)for(const d of stations){
+          if(!monster)for(const station of stations){
+            const d=stationAt(station,ex);
             if(d.id.startsWith("wheel-") && (!ex.done.includes("chains") || ex.done.includes("sluice")))continue;
             const radio=d.id==="console" && ex.done.includes("console");
             if((ex.done.includes(d.id) && (!radio || ex.done.includes("call"))) || (d.slot!==undefined && d.slot>=room.shift.notes.length) ||
                 (d.id==="keypad" && room.shift.exitIn>=0)) continue;
             const dist=Math.hypot(d.x-pos.x,d.z-pos.z),y=stationHeight(d.id);
-            if(dist>4 || (dist>.88 && aimDistance(d.x,d.z,y,4,d.id)===null) ||
+            if(dist>4 || (dist>.88 && aim(d.x,d.z,y,4,d.id)===null) ||
               !hasLineOfSight(pos.x,pos.z,d.x,d.z,d.id,layout)) continue;
             offer(withReach({id:"ext:"+d.id,action:"E",label:radio?"Sintonizar y pedir rescate":d.name,x:d.x,z:d.z,y,
               width:1,height:1.1,depth:.8,color:0x7fe8c5,job:{kind:"extension",target:d.id}},dist,2.4),-1);
@@ -478,7 +504,7 @@ function updateInteractionTarget(): void {
         }
         if(!monster){
           for(const d of DRAWERS)if(!room.shift.searched.includes(d.id))
-            equipment("search",d.id,d.x,d.z,.94,d.id==="radio"?"Recoger radios":"Registrar cajón",2.25,1.23);
+            equipment("search",d.id,d.x,d.z,.94,"Registrar cajón",2.25,1.23);
           TIPPABLE.forEach((d,i)=>{
             if(!room.shift.tipped.includes(i)) equipment("tip",String(i),d.x,d.z,1.23,"Volcar soporte",2.25,.46);
           });
@@ -497,7 +523,7 @@ function updateInteractionTarget(): void {
       }
       if(monster && room.gateHits!==undefined){
         const d=LAB_GATE;
-        const distance=aimDistance(d.x,d.z,1.55,9,d.id);
+        const distance=aim(d.x,d.z,1.55,9,d.id);
         if(distance!==null){
           const target=withReach({id:d.id,action:"Q",label:"Golpear compuerta · "+room.gateHits+"/"+GATE_HITS,
             x:d.x,z:d.z,width:d.w,height:3.24,depth:d.d,y:1.62,color:0xffbc70},d.x-pos.x,2.15);
@@ -506,7 +532,7 @@ function updateInteractionTarget(): void {
         }
       }
       for (const door of DOORS) {
-        const distance = aimDistance(door.x,door.z,1.32,3.6,door.id);
+        const distance = aim(door.x,door.z,1.32,3.6,door.id);
         if (distance === null) continue;
         const closed = room.closed.includes(door.id);
         const key=doorKey(door.id,!!room.extra);
@@ -516,14 +542,14 @@ function updateInteractionTarget(): void {
           closed && key && !monster && !room.cards.includes(key) ? "Falta tarjeta "+colors[key] :
           (closed?"Abrir ":"Cerrar ")+roomName(door);
         offer(withReach({id:"door:"+door.id,action:"E",label,
-          kind:"door",obstacle:door,x:door.x,z:door.z,width:.34,height:2.43,depth:1.56,y:1.21,color:0xf4b47e},
+          kind:"door",obstacle:door,x:door.x,z:door.z,width:Math.max(.34,door.w),height:2.43,depth:Math.max(.34,door.d),y:1.21,color:0xf4b47e},
           distanceToBoxCenter(door,pos.x,pos.z),2),closed ? -.36 : .85);
       }
       if (!me.carrying) {
         for (const p of room.players) {
           if (p.id===me.id || p.role!=="survivor" || p.hidden || p.caught || p.x===null || p.z===null) continue;
           if (monster ? p.safe : (!p.injured || !!p.carriedBy || (!me.medkits && me.injured))) continue;
-          const distance = aimDistance(p.x,p.z,1.1,3.3);
+          const distance = aim(p.x,p.z,1.1,3.3);
           if (distance === null) continue;
           const kind = monster?"scare":me.medkits?"heal":"carry";
           const verb = monster?"Asustar":me.medkits?"Curar":"Ayudar";
@@ -532,7 +558,7 @@ function updateInteractionTarget(): void {
             distance,monster?REACH.scare:REACH.player),-1.25);
         }
         if (!monster) {
-          const panelDistance = aimDistance(PANEL.x,PANEL.z,1.48,4);
+          const panelDistance = aim(PANEL.x,PANEL.z,1.48,4);
           if (room.shift.exitIn<0 && panelDistance !== null && !(room.extra && powered(room.panel))) {
             const label = powered(room.panel)?"Iniciar generador":!room.panel.lever ? (me.parts.lever ? "Abrir tablero" : "Falta la palanca") :
               me.parts.switch || me.parts.cable ? "Instalar piezas" : "Revisar tablero";
@@ -540,17 +566,17 @@ function updateInteractionTarget(): void {
               width:.39,height:1.2,depth:1.1,y:1.49,color:0xffce65},panelDistance,2),-.72);
           }
           for (const item of room.pickups) {
-            if (item.collected || (item.kind==="battery" && me.battery>=99)) continue;
+            if (item.collected || item.flightMs || (item.kind==="battery" && me.battery>=99)) continue;
             const distance = Math.hypot(item.x-pos.x,item.z-pos.z);
             if (distance>OUTLINE_RANGE) continue;
             if (distance <= 1.35 ? !hasLineOfSight(pos.x,pos.z,item.x,item.z,undefined,layout)
-                : aimDistance(item.x,item.z,pickupHeight(item.kind))===null) continue;
+                : aim(item.x,item.z,pickupHeight(item.kind,item.id))===null) continue;
             offer(pickupTarget(item,distance),-.86);
           }
         }
         for (const spot of OBSTACLES) {
           if (!spot.hide && (!spot.vault || monster || me.injured)) continue;
-          if (aimDistance(spot.x,spot.z,spot.hide==="closet"?1.2:.82,4.3,spot.id)===null) continue;
+          if (aim(spot.x,spot.z,spot.hide==="closet"?1.2:.82,4.3,spot.id)===null) continue;
           const distance = distanceToBoxCenter(spot,pos.x,pos.z);
           if (spot.hide) offer(hideTarget(spot,distance,monster));
           else offer(vaultTarget(spot,distance),1.12);
@@ -558,7 +584,9 @@ function updateInteractionTarget(): void {
       }
     }
   }
+  if(touch && !target)return false;
   presentTarget(target);
+  return !!target;
 }
 
 function presentTarget(target: InteractionTarget | null): void {

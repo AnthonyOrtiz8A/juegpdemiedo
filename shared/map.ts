@@ -1,4 +1,4 @@
-import { BIO, PSY, ROOF, BIO_Z, DRAIN_END, RUN, flights, stairWalls, stairGates, zone, extensionWalls, gates, type ExtraCard } from "./expansion.js";
+import { cargoParts, safeClues, BIO, PSY, ROOF, BIO_Z, DRAIN_END, RUN, flights, stairWalls, stairGates, zone, extensionWalls, gates, type ExtraCard } from "./expansion.js";
 export const PRACTICE_LEVELS = {
   calm: { label: "Exploración", speed: .78, sight: 11, hearing: .7, reaction: 680 },
   normal: { label: "Normal", speed: 1, sight: 16, hearing: 1, reaction: 420 },
@@ -21,10 +21,12 @@ export interface TurnReport {
 export type HideKind = "bed" | "closet";
 export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "fixture" | "wall";
 export const ADRENALINE = { duration:15000, speed:1.25, reach:2.5, push:3.2 } as const;
-export type PickupKind = ExtraCard | "adrenaline" | "battery" | "medkit" | "flare" | Part | "tablet" | "blue" | "amber";
+export type DrawerItem = "report-a" | "report-b" | "radio" | "medkit" | "flare";
+export type PickupKind = DrawerItem | ExtraCard | "adrenaline" | "battery" | Part | "tablet" | "blue" | "amber";
 
 export type Part = "lever" | "switch" | "cable";
 export const PICKUP_LABELS: Record<PickupKind,string> = {
+  "report-a":"Informe A", "report-b":"Informe B", radio:"Radio de voz",
   yellow:"Tarjeta amarilla", red:"Tarjeta roja", purple:"Tarjeta morada", white:"Tarjeta blanca",
   adrenaline:"Adrenalina", blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", tablet:"Tableta",
   lever:"Palanca", switch:"Switch", cable:"Rollo de cable"
@@ -113,7 +115,14 @@ export const SPAWN_POINTS: Point[] = [
   { x: -4.42, z: 4.65 }, { x: -5.98, z: 4.65 }, { x: -7.54, z: 4.65 },
 ];
 export const TABLET_POINT = {x:-5.2,z:1.43};
-export const pickupHeight = (kind: PickupKind) => kind === "tablet" ? 1.25 : .68;
+export function pickupHeight(kind:PickupKind,id?:string){
+  if(id?.startsWith("drawer:")){
+    if(kind==="medkit")return .14;
+    if(kind==="flare" || kind==="radio")return .082;
+    return .025;
+  }
+  return kind==="tablet"?1.25:.68;
+}
 export const RESPAWN_POINTS: Point[] = [
   { x: -1.2, z: 8.8 },
   { x: 0, z: 8.2 },
@@ -180,6 +189,15 @@ export const DRAWERS=[
   {id:"radio",x:6,z:1.6},{id:"supplies",x:-7,z:-9.6},
   {id:"pharmacy",x:8,z:-36.83},{id:"stores",x:-28,z:-45.8}
 ];
+export const DRAWER_FLIGHT_MS=720;
+export function drawerSide(index:number){
+  return index===0 || index===3 || index===5 ? -1 : 1;
+}
+export function drawerDrop(index:number){
+  const d=DRAWERS[index];
+  // La salida queda al lado de quien está mirando de frente al cajón.
+  return {id:"drawer:"+d.id,x:d.x+(index===2?-.52:.52),z:d.z+drawerSide(index)*1.29};
+}
 export const GLASS=[{x:.8,z:-5.8},{x:-.55,z:-17.35},{x:.6,z:-33.4},{x:24.7,z:-19.3},{x:-25,z:-15}];
 export const TIPPABLE=[{x:.95,z:-1.4},{x:-1.05,z:-20},{x:.9,z:-38},{x:25.8,z:-28.55},{x:-24,z:-31}];
 export function nearStand(x:number,z:number,indices:number[],layout:Obstacle[]) {
@@ -439,25 +457,68 @@ export const PICKUP_SPAWNS: PickupSpawn[] = [
   { id: "tablet-a", kind: "tablet", ...TABLET_POINT },
 ];
 
-// Los puntos se validan en el mapa. Las tarjetas siempre quedan fuera de las zonas cerradas.
-export function rollLoot(random = Math.random): PickupSpawn[] {
-  const items = PICKUP_SPAWNS.map(p=>({...p}));
-  function shuffle(ids:string[]) {
-    const group = items.filter(p=>ids.includes(p.id));
-    for(let i=group.length-1;i>0;i--){
-      const a=group[i],b=group[Math.floor(random()*(i+1))];
-      [a.x,b.x]=[b.x,a.x];
-      [a.z,b.z]=[b.z,a.z];
-    }
-  }
-  shuffle(["lever","switch-a","switch-c","kit-e","flare-d","kit-a","cell-b","kit-d"]);
-  shuffle(["access-a","cell-e","cell-a"]);
-  shuffle(["access-b","upper-cell","upper-kit"]);
-  shuffle(["cable","cell-c","flare-b"]);
-  shuffle(["switch-b","upper-spare"]);
-  shuffle(["cell-d","kit-b","upper-flare","flare-c"]);
-  return items;
+// El servidor reparte sin reposición. Los índices también ubican las piezas 3D del visor.
+const extraSites:Point[]=[
+  {x:PSY-7,z:1},{x:PSY-8,z:-8},{x:PSY+7,z:-6},{x:PSY-6,z:-16},
+  {x:PSY+6,z:-19},{x:PSY+9,z:-17},{x:PSY+6,z:-13},
+  {x:ROOF-5,z:-8},{x:ROOF+6,z:-15},{x:ROOF-6,z:5},
+  {x:BIO-8,z:-25},{x:BIO+7,z:-33},{x:BIO-6,z:-34},
+  ...cargoParts.filter(p=>p.id!=="fuel"),...safeClues
+];
+const fuelSites=[{x:BIO-10,z:BIO_Z-31},{x:BIO-7,z:BIO_Z-30},{x:BIO-11,z:BIO_Z-29}];
+const normalSites:Point[]=[...PICKUP_SPAWNS,{x:-6,z:6},{x:0,z:-9},{x:0,z:-16},
+  {x:12,z:-15},{x:6,z:-24},{x:9,z:-27},{x:5,z:-20},{x:-45,z:-23},{x:33.5,z:-28.5}];
+export const lootSites:Point[]=[...normalSites,...extraSites,...fuelSites].map(({x,z})=>({x,z}));
+export function stationAt<T extends Point & {id:string}>(s:T,ex?:{sites?:Record<string,number>}):T{
+  const index=ex?.sites?.[s.id];
+  return index===undefined?s:{...s,...lootSites[index]};
 }
+export function placeOf(p:Point){
+  const area=zone(p.x),ward=wardAt(p.x,p.z);
+  return area===PSY?"Psiquiatría · +2":area===ROOF?"Azotea · +3":area===BIO?
+    (p.z<BIO_Z-18?"Túnel oeste · −3":"Contención · −3"):
+    p.x<=LAB.landing?"Laboratorio · −2":p.x<WEST_EDGE?"Sótano · −1":
+    (ward?roomName(ward):"Pasillo")+(p.x>=LANDING?" · +1":" · 0");
+}
+export function dealLoot(extended:boolean,random=Math.random){
+  const items= PICKUP_SPAWNS.map(p=>({...p}));
+  if(extended){
+    items.find(p=>p.kind==="amber")!.kind="red";
+    for(const kind of ["yellow","purple","white"] as const)items.push({id:"access-"+kind,kind,x:0,z:0});
+  }
+  const pool:number[]=[];
+  const layout=collisionLayout([],[],extended);
+  const limit=extended?lootSites.length-fuelSites.length:normalSites.length;
+  for(let i=0;i<limit;i++){
+    const p=lootSites[i],free=resolveMove(p.x,p.z,false,layout);
+    if(Math.hypot(free.x-p.x,free.z-p.z)>.05)continue;
+    if(pool.some(j=>Math.hypot(lootSites[j].x-p.x,lootSites[j].z-p.z)<1.12))continue;
+    pool.push(i);
+  }
+  // Todas las llaves pueden obtenerse con los accesos restringidos todavía cerrados.
+  function unlocked(index:number){
+    const {x,z}=lootSites[index],area=zone(x),ward=wardAt(x,z);
+    if(area===ROOF || area===BIO || x<WEST_EDGE)return false;
+    if(area===PSY)return !(x>PSY+3 && z<-11.5);
+    return !ward || !doorKey(ward.id,extended);
+  }
+  function take(early=false){
+    const available=early?pool.filter(unlocked):pool;
+    if(!available.length)throw Error("No hay suficientes ubicaciones para el reparto");
+    const index=available[Math.floor(random()*available.length)];
+    pool.splice(pool.indexOf(index),1);
+    return index;
+  }
+  const early=(p:PickupSpawn)=>p.id.startsWith("access-") || p.kind==="tablet";
+  for(const item of items.filter(early))Object.assign(item,lootSites[take(true)]);
+  const sites:Record<string,number>={};
+  if(extended){
+    for(const p of [...cargoParts,...safeClues])sites[p.id]=p.id==="fuel"?limit+Math.floor(random()*fuelSites.length):take();
+  }
+  for(const item of items)if(!early(item))Object.assign(item,lootSites[take()]);
+  return {items,sites};
+}
+export function rollLoot(random=Math.random){return dealLoot(false,random).items;}
 
 export function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));

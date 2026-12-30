@@ -1,0 +1,31 @@
+#room-browser{margin:10px 0;padding:9px 10px;background:#0b1618df;border:1px solid #74908c77}
+#room-browser h3,#pack h3{margin:0 0 6px;color:#ffc18e;font:12px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+#open-rooms{display:grid;gap:5px;max-height:160px;overflow:auto;touch-action:pan-y}
+#open-rooms button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;text-align:left;gap:3px 8px;min-height:46px;background:#172a29;color:#e2ece5;font:700 16px var(--display);padding:7px 10px;border:1px solid #71988c55;cursor:pointer}
+#open-rooms button:hover{background:#29403b}
+#open-rooms button:after{content:"UNIRME ›";grid-column:2;grid-row:1/3;color:#8bf1c8;font-size:14px}
+#open-rooms b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#open-rooms span{font-size:13px;color:#b3c7bf}
+#game-hud #objective{pointer-events:auto;text-align:left;cursor:pointer}
+#backpack{position:absolute;bottom:max(8px,env(safe-area-inset-bottom));left:max(10px,env(safe-area-inset-left));width:46px;height:46px;background:#0e1d1dee;color:#ffc88d;border:1px solid #e79a5c;border-radius:50%;display:grid;place-items:center;z-index:4;touch-action:manipulation}
+#backpack svg{width:24px;height:24px}
+.touch-device #backpack:not([hidden])~#joystick{bottom:calc(60px + env(safe-area-inset-bottom))}
+#pack{margin:auto;width:min(580px,91vw);max-height:88dvh;padding:18px;background:linear-gradient(125deg,#192c2a,#0d1818);color:#eaf4ee;border:1px solid #637875;border-top:3px solid #f6a366;font:700 16px var(--display);overflow:auto;touch-action:pan-y}
+#pack::backdrop{background:#020908ba}
+#pack form{float:right}
+#pack h2{margin:0;text-transform:uppercase}
+#pack p{font-size:14px;color:#b0c4bd;margin:3px 0 12px}
+#pack h3{margin-top:14px}
+#pack section{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px}
+#pack button{border:1px solid #3b5351;display:grid;place-items:center;background:#172322;color:#dfefe9;font:700 14px var(--display);padding:7px;min-width:42px;min-height:40px}
+#pack form button{font-size:24px}
+#pack button[aria-pressed=true]{background:#58331f;border-color:#ffa673;color:#ffd8b2}
+#pack svg{width:54px;height:54px;filter:drop-shadow(0 3px 3px #0009)}
+@media(max-height:530px){
+ #open-rooms{max-height:112px}
+ .touch-device #backpack:not([hidden])~#joystick{width:clamp(84px,25vh,112px);height:clamp(84px,25vh,112px)}
+ .touch-device #objective,.touch-device #route-hint{max-width:35vw;font-size:12px}
+}
+@media(max-height:345px){
+ .touch-device #backpack:not([hidden])~#joystick{left:68px;bottom:16px}
+}

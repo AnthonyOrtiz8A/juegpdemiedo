@@ -1,5 +1,5 @@
 import * as T from "three";
-import { LAB, DRAWERS, GLASS, SERVICE_STAIRS, TIPPABLE, RISE, floorY, type ShiftView } from "../../shared/map";
+import { LAB, DRAWERS, drawerSide, GLASS, SERVICE_STAIRS, TIPPABLE, RISE, floorY, type ShiftView } from "../../shared/map";
 
 type Vec=[number,number,number];
 type Box=(parent:T.Object3D,size:Vec,pos:Vec,mat:T.Material)=>T.Mesh;
@@ -108,7 +108,7 @@ export function serviceWing(scene:T.Scene,box:Box,sign:Sign,m:Record<string,T.Ma
     b([.06+i%3*.044,.013,.037],[x+.61*Math.sin(i*2.3),floorY(x)+.003+i*.0005,z+.49*Math.cos(i*2)],i%4?silver:cyan).rotation.y=i;
   }
   for(const [i,d] of DRAWERS.entries()){
-    const {x,z}=d,h=floorY(x),side=[0,3,5].includes(i)?-1:1;
+    const {x,z}=d,h=floorY(x),side=drawerSide(i);
     b([1.42,1.01,.62],[x,h+.505,z],char);
     b([1.48,.077,.67],[x,h+1.05,z],ivory);
     for(let j=0;j<3;j++){
@@ -143,7 +143,7 @@ export class WingMotion {
   staticUntil=0;
   constructor(scene:T.Scene,box:Box,metal:T.Material,black:T.Material){
     for(const [i,d] of DRAWERS.entries()){
-      const g=new T.Group(),side=[0,3,5].includes(i)?-1:1;
+      const g=new T.Group(),side=drawerSide(i);
       g.position.set(d.x,floorY(d.x)+.82,d.z);g.rotation.y=side===1?0:Math.PI;
       box(g,[1.375,.29,.07],[0,0,.357],metal);
       box(g,[.39,.064,.07],[0,0,.42],this.glow);

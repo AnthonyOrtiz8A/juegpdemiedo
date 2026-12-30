@@ -1,11 +1,12 @@
 ﻿import * as THREE from "three";
-import { GLASS_MS, INTRO_MS } from "../../shared/intro";
+import { GLASS_MS, INTRO_MS, monitorLevel } from "../../shared/intro";
+import { state } from "./state";
 import { OBSTACLES } from "../../shared/map";
 import { shell, isTouch, canvas } from "./dom";
 import { socket } from "./network";
 import { createLabEscape } from "./labEscape";
 import { options } from "./preferences";
-import { radioSamples, startBroadcast, stopBroadcast } from "./audio";
+import { setBroadcastLevel, radioSamples, startBroadcast, stopBroadcast } from "./audio";
 import type { HospitalScene } from "./scene";
 import "./intro.css";
 
@@ -65,6 +66,9 @@ export function syncIntro(ms:number,scene:HospitalScene,radioMs=0,monster=false)
   }else if(!audioLeft && radioPlaying){
     stopBroadcast();
     radioPlaying=false;
+  }
+  if(audioLeft && !ms){
+    setBroadcastLevel(monitorLevel(state.pos.x-desk.x,state.pos.z-desk.z));
   }
   if(!ms){
     if(!lab && !screens.parent)return;

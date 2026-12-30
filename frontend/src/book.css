@@ -1,0 +1,34 @@
+#open-archive { margin-top:10px;width:100%; }
+#archive {margin:auto;width:min(730px,94vw);max-height:92dvh;overflow:auto;touch-action:pan-y;padding:clamp(14px,3vw,28px);color:#e4eee7;background:linear-gradient(115deg,#172525,#0b1313 70%);border:1px solid #50635f;border-top:3px solid var(--ember);box-shadow:0 25px 80px #000b;font:16px/1.25 var(--display)}
+#archive::backdrop{background:#030807cc;backdrop-filter:blur(4px)}
+#archive header,#archive nav{display:flex;align-items:center;gap:10px}
+#archive header>div{margin-right:auto}
+#archive header{position:sticky;top:-1px;background:#142220;padding:8px 6px;z-index:1}
+#archive h2,#archive h3,#archive p{margin:0}
+#archive h2{font:700 32px/1 var(--display);text-transform:uppercase}
+#archive small,#archive footer,#archive-count{color:#efad78;font:11px var(--mono);text-transform:uppercase}
+#archive footer{margin-top:18px;color:#9eafa9}
+#archive button{border:1px solid #485954;min-width:40px;height:40px;font:700 17px var(--display);color:#d0dfd9;background:#172321;cursor:pointer}
+#archive nav button{flex:1}
+#archive button:hover,#archive button[aria-pressed="true"]{color:#121918;background:#ffa76c}
+.archive-meter{height:3px;background:#31413f;margin:13px 0}
+.archive-meter i{display:block;height:100%;background:#83ecce}
+#archive #archive-guide{margin:12px 0;color:#c5d3ca}
+#archive-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
+#archive article{padding:14px;background:#ffffff05;border:1px solid #ffffff14}
+#archive article small{color:#8ea09e}
+#archive article h3{margin:5px 0;font-size:20px}
+#archive article p{color:#b4c2bc;font-size:15px}
+#archive .unlocked{border-left:3px solid #7dd9bc;background:#7df6cb0b}
+#archive .unlocked small{color:#88ebcb}
+#archive .found small{color:#ffba86}
+#journal-links{display:flex;align-items:center;gap:8px;margin:8px 0 14px}
+#journal-links select{flex:1;min-width:0;border:1px solid #ffb78499;color:#ffc79b;background:#10201e;padding:8px;font:700 16px var(--display)}
+#trace{position:absolute;left:50%;top:14%;transform:translateX(-50%);display:grid;justify-items:center;color:#ffbd81;font:700 12px var(--display);text-shadow:0 2px 5px #000}
+#trace i{font:700 34px/1 var(--display);display:inline-block}
+@media(max-height:540px),(max-width:800px){
+ #trace{top:11%}
+ #trace i{font-size:25px}
+ #archive header h2{font-size:23px}
+ #archive article{padding:10px}
+}

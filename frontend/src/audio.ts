@@ -308,6 +308,12 @@ export function speech(pcm:ArrayBuffer,info:{id:string;gain:number;yaw:number;we
 let radio: Promise<AudioBuffer> | undefined;
 let broadcast: AudioBufferSourceNode | undefined;
 let radioVersion=0;
+let broadcastGain: GainNode|undefined;
+let broadcastLevel=1;
+export function setBroadcastLevel(value:number){
+  broadcastLevel=value;
+  if(ctx && broadcastGain)broadcastGain.gain.setTargetAtTime(value,ctx.currentTime,.14);
+}
 function loadRadio(context:AudioContext){
   return radio ??= fetch(new URL("./radio.mp3",import.meta.url))
     .then(response=>response.arrayBuffer())
@@ -317,6 +323,8 @@ export function stopBroadcast(){
   radioVersion++;
   broadcast?.stop();
   broadcast=undefined;
+  broadcastGain?.disconnect();
+  broadcastGain=undefined;broadcastLevel=1;
 }
 export async function startBroadcast(start:number){
   stopBroadcast();
@@ -329,7 +337,9 @@ export async function startBroadcast(start:number){
     const offset=Math.max(0,(performance.now()-start)/1000);
     if(offset>=buffer.duration)return;
     source.buffer=buffer;
-    source.connect(mix);
+    broadcastGain=ctx.createGain();
+    broadcastGain.gain.value=broadcastLevel;
+    source.connect(broadcastGain).connect(mix);
     source.start(0,offset);
     broadcast=source;
   } catch { radio=undefined; }

@@ -1,11 +1,12 @@
 import { FLIGHT, RECHARGE, SABOTAGE, flights, stations, cargoParts, pumpParts, safeClues, sluiceWheels, DRAIN_MS, TURN_MS, colors, radioRequirement, type ExpansionView } from "../../shared/expansion.js";
-import { generatorKey, hasLineOfSight, type Obstacle, type Point } from "../../shared/map.js";
+import { placeOf,stationAt,generatorKey, hasLineOfSight, type Obstacle, type Point } from "../../shared/map.js";
 import type {Shift} from "./shift.js";
 
 type Result={ok:boolean;message:string;alarm?:string;open?:string};
 const fail=(message:string):Result=>({ok:false,message});
 
 export class Expansion {
+  sites?:Record<string,number>;
   done:string[]=[];
   heliAt=0;
   carriers:Record<string,string>={};
@@ -53,7 +54,7 @@ export class Expansion {
   view(now:number,hunter=false):ExpansionView {
     let turning=0;
     for(const key of this.wheels.values())turning|=key==="wheel-0"?1:2;
-    return {safe:hunter?undefined:this.safe,drainIn:this.drainAt?Math.max(0,this.drainAt-now):-1,
+    return {sites:this.sites,safe:hunter?undefined:this.safe,drainIn:this.drainAt?Math.max(0,this.drainAt-now):-1,
       turning,turnIn:this.turnAt?Math.max(0,this.turnAt-now):-1,done:this.done,carriers:hunter?undefined:this.carriers,heliIn:this.heliAt?Math.max(0,this.heliAt-now):-1,
       disabled:this.repairAt>now?this.disabled:"",repairIn:Math.max(0,this.repairAt-now),cooldown:Math.max(0,this.readyAt-now)};
   }
@@ -70,7 +71,7 @@ export class Expansion {
     const sabotage=id.startsWith("cut:");
     const flight=sabotage?flights.find(f=>f.id===id.slice(4)):undefined;
     const station=stations.find(s=>s.id===(id==="call"?"console":id));
-    const site=flight??station;
+    const site=flight??(station && stationAt(station,this));
     if(!site || Math.hypot(site.x-p.x,site.z-p.z)>2.4 ||
         !hasLineOfSight(p.x,p.z,site.x,site.z,id,layout))return fail("Acércate al punto de interacción.");
     if(flight){
@@ -96,7 +97,7 @@ export class Expansion {
         message=part.name+("card" in part?" · Llévala a la central de Contención −3.":" · Instálala en las bombas al este de Contención −3.");
       }else{
         const owner=this.carriers[part.id];
-        if(owner!==p.id)return fail(owner?"Tiene que instalarla quien la lleva.":part.name+" · "+part.place);
+        if(owner!==p.id)return fail(owner?"Tiene que instalarla quien la lleva.":part.name+" · "+placeOf(stationAt(part,this)));
         delete this.carriers[part.id];
         message=part.name+" · Instalación completada.";
       }
@@ -109,7 +110,7 @@ export class Expansion {
         break;
       }
       case "vault":
-        if(!cards.includes("purple"))return fail("Busca la tarjeta morada en Psiquiatría.");
+        if(!cards.includes("purple"))return fail("Busca la tarjeta morada para abrir el archivo.");
         open=id;message="Archivo secreto abierto.";break;
       case "call":{
         const missing=radioRequirement(this.done,power,cards);
@@ -129,7 +130,7 @@ export class Expansion {
         break;
       }
       case "cutters":
-        if(!this.safe.every(Boolean))return fail("Busca la combinación en Farmacia y Quirófano.");
+        if(!this.safe.every(Boolean))return fail("Busca las dos mitades de la combinación. Revisa el diario.");
         if(now<this.safeTry)return fail("Espera un momento.");
         this.safeTry=now+900;
         if(code!==this.safe.join(""))return fail("Combinación incorrecta.");

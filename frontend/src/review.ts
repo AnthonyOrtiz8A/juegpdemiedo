@@ -63,7 +63,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     scene.setExitOpen(doors);
     scene.setPanel(doors?{lever:1,cable:1,switch:3}:emptyParts());
     scene.syncArchitecture(model.extended?{
-      done:doors?["cutters","pump","chains","sluice","vault",...cargoParts.map(p=>p.mount)]:[],drainIn:doors?0:-1,turnIn:-1,turning:0,heliIn:doors?0:-1,disabled:"",repairIn:0,cooldown:0
+      sites:model.sites,done:doors?["cutters","pump","chains","sluice","vault",...cargoParts.map(p=>p.mount)]:[],drainIn:doors?0:-1,turnIn:-1,turning:0,heliIn:doors?0:-1,disabled:"",repairIn:0,cooldown:0
     }:undefined,closed,4);
     find("doors").textContent=doors?"Cerrar puertas":"Abrir puertas";
   }
@@ -119,6 +119,7 @@ export function startReview(scene:HospitalScene,extended:boolean,exit:()=>void){
     createPlan(plan,model,layout(),pos,state.yaw,jump,()=>{
       model=makeReview(model.extended);
       refreshLoot();
+      syncDoors();
       clearTarget();
       showMap();
     });

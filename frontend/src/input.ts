@@ -6,6 +6,7 @@ import { unlockAudio } from "./audio";
 import { selectCamera, setCameraZoom } from "./hud";
 import { SECURITY_CAMERAS } from "../../shared/map";
 import { playing, state } from "./state";
+import { rubPaddles, rubbing } from "./aed";
 import { itemOrder, ownedItems, type Item } from "./inventory";
 
 export interface InputActions {
@@ -152,7 +153,7 @@ export function initInput(actions: InputActions): void {
       else if (SECURITY_CAMERAS[slot]) selectCamera(slot);
       return;
     }
-    if (state.me?.role === "survivor" && /^(Digit|Numpad)[1-5]$/.test(event.code)
+    if (state.me?.role === "survivor" && /^(Digit|Numpad)[1-6]$/.test(event.code)
         && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
       const item = ownedItems(state.me)[Number(event.code.slice(-1)) - 1];
@@ -212,6 +213,7 @@ export function initInput(actions: InputActions): void {
   });
   document.addEventListener("mousemove", (event) => {
     if (state.room?.duel || $<HTMLDialogElement>("#options").open || state.tabletOpen || state.paused || document.pointerLockElement !== canvas || state.room?.phase !== "playing") return;
+    if(rubbing() && (event.buttons&1)){rubPaddles(event.movementX);return;}
     if (Math.abs(event.movementX) > 250 || Math.abs(event.movementY) > 250) return;
     state.yaw -= event.movementX * 0.0022 * options.sensitivity;
     state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch - event.movementY * 0.0022 * options.sensitivity));
@@ -221,6 +223,13 @@ export function initInput(actions: InputActions): void {
   canvas.addEventListener("pointerdown", (event) => {
     if (state.room?.introMs || state.paused || (state.room?.phase !== "playing" && !shell.classList.contains("reviewing")) || state.lookPointer !== -1) return;
     if (!isTouch && document.pointerLockElement === canvas && event.button === 0) {
+      if(rubbing())return;
+      const target=state.currentTarget;
+      if(target?.reachable && (target.id==="aed-drop" || target.job?.kind==="aed" ||
+          target.job?.kind==="revive" || target.id.startsWith("body:"))){
+        actions.interact();
+        return;
+      }
       actions.useItem();
       return;
     }
@@ -228,7 +237,9 @@ export function initInput(actions: InputActions): void {
     canvas.setPointerCapture(event.pointerId);
     state.lookPointer = event.pointerId;
     tap=undefined;
-    if(isTouch && event.pointerType!=="mouse" && actions.aimTouch(event.clientX,event.clientY) && state.currentTarget){
+    if(!rubbing() && (isTouch && event.pointerType!=="mouse" || !isTouch && event.button===0) &&
+       actions.aimTouch(event.clientX,event.clientY) && state.currentTarget &&
+       (isTouch || state.currentTarget.id.startsWith("aed") || state.currentTarget.job?.kind==="revive" || state.currentTarget.id.startsWith("body:"))){
       if(state.currentTarget.job?.target.startsWith("wheel-"))interact(event.pointerId);
       else tap={x:event.clientX,y:event.clientY,target:state.currentTarget.id};
     }
@@ -237,6 +248,12 @@ export function initInput(actions: InputActions): void {
   });
   canvas.addEventListener("pointermove", (event) => {
     if (state.lookPointer !== event.pointerId || document.pointerLockElement === canvas) return;
+    if(rubPaddles(event.clientX-state.lookX)){
+      tap=undefined;
+      state.lookX=event.clientX;
+      state.lookY=event.clientY;
+      return;
+    }
     if(tap && Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>10)tap=undefined;
     const sensitivity = options.sensitivity * (isTouch ? 0.005 : 0.0034);
     state.yaw -= (event.clientX - state.lookX) * sensitivity;

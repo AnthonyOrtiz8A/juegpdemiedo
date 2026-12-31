@@ -49,6 +49,7 @@ export interface HidingFoundEvent {
 }
 
 export interface FlareUsedEvent {
+  flash?:boolean;
   playerId: string;
   fromX: number;
   fromZ: number;
@@ -320,14 +321,15 @@ export function bindNetwork(handlers: NetworkHandlers): void {
   });
   socket.on("flare:used", (event: FlareUsedEvent) => {
     getScene().reach(event.playerId,event.playerId===socket.id,"throw");
-    getScene().addFlare(event.x, event.z, event.fromX, event.fromZ);
-    showToast(`${event.name} lanzó una bengala.`);
+    getScene().addFlare(event.x, event.z, event.fromX, event.fromZ,event.flash);
+    if(!event.flash)showToast(`${event.name} lanzó una bengala.`);
     spatialSound(event.x,event.z,"flare");
   });
   socket.on("player:carry", (event: CarryEvent) => {
     if (event.carried) {
       getScene().reach(event.carrierId,event.carrierId===socket.id,"give");
       if (event.targetId === socket.id) showToast(`${event.carrier} te está cargando. No puedes moverte.`, 3200);
+      else if (event.carrierId === socket.id && state.room?.players.find(p=>p.id===event.targetId)?.caught) showToast("Deja el cuerpo junto al desfibrilador · Sótano −1, al fondo de Taller",4500);
       else if (event.carrierId === socket.id) showToast(`Cargas a ${event.target}. Vas un 20% más lento. Usa Soltar para dejarlo.`, 3200);
       else showToast(`${event.carrier} está cargando a ${event.target}.`);
       if (event.targetId === socket.id || event.carrierId === socket.id) playEffect("carry");
@@ -354,10 +356,10 @@ export function bindNetwork(handlers: NetworkHandlers): void {
       state.yaw = state.pitch = 0;
       state.selectedItem = "flashlight";
       showFear(event.out ? "SIN VIDAS" : "");
-      playEffect("scare");
+      if(!event.out)playEffect("scare");
     } else {
       showToast(event.out ? `${event.name} se quedó sin vidas.` : `${event.name} fue asustado. Le quedan ${event.lives} vidas.`, 2800);
-      playEffect("distantScare");
+      if(!event.out)playEffect("distantScare");
     }
   });
   socket.on("game:caught", (event: CaughtEvent) => {

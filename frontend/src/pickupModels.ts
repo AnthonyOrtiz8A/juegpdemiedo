@@ -7,7 +7,7 @@ const graphite=0x26363c, steel=0x98aab1, white=0xeff8ec, rubber=0x101c23;
 export const accents:Record<PickupKind,number>={
   black:0xff6060,fuse:0xffbd52,
   "report-a":0xffc34f, "report-b":0x61cfff, radio:0x84ffbe,
-  adrenaline:0x45ffda, medkit:0xff554e, battery:0xaaf567, flare:0xff883e, tablet:0x85ffdf,
+  adrenaline:0x45ffda, medkit:0xff554e, battery:0xaaf567, flashbang:0xa2dcff, flare:0xff883e, tablet:0x85ffdf,
   yellow:0xffdf28,red:0xfa3737,purple:0xc583ff,white:0xfaffff,
   blue:0x51b3ff, amber:0xffb638, cable:0xf89339, lever:0xff6040, switch:0xffd14a
 };
@@ -118,6 +118,18 @@ function build(kind:PickupKind) {
       box(graphite,.094,.024,.012,0,0,side*.122);
     }
     tilt=.48;
+  }else if(kind==="flashbang"){
+    tube(graphite,.118,.32);
+    for(const side of [-1,1]){
+      tube(steel,.126,.038,side*.146);
+      tube(0x65ccef,.12,.028,side*.094);
+      for(let i=-1;i<=1;i++)box(rubber,.032,.094,.024,i*.065,0,side*(.115-.019*Math.abs(i)));
+    }
+    tube(rubber,.065,.07,.19);
+    box(steel,.186,.029,.069,.043,.24,0,.006);
+    box(steel,.026,.22,.064,.149,.14,0,.006,.14);
+    add(new T.TorusGeometry(.049,.009,5,14),steel,-.089,.217,0);
+    tilt=.23;
   }else if(kind==="flare"){
     tube(0xe33925,.064,.48);
     tube(graphite,.07,.18,-.173);

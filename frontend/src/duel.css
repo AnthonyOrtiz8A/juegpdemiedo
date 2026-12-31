@@ -21,7 +21,8 @@
 .duel-track div {height:10px;position:relative;margin:10px auto;background:linear-gradient(90deg,#606764 17%,#2b8c76 17% 41%,var(--mint) 41% 59%,#2b8c76 59% 83%,#606764 83%);box-shadow:0 1px 6px #000}
 .duel-track i {position:absolute;top:-6px;height:22px;width:4px;background:#fff;box-shadow:0 0 3px 1px black;transform:translateX(-50%)}
 .duel-track small {letter-spacing:.08em;text-shadow:0 1px 3px black}
-#duel.decided .duel-track {visibility:hidden}
+#duel.decided .duel-track, #duel.preview > * {visibility:hidden}
+#duel.preview {background:none}
 @media(max-width:500px){
   #duel strong {font-size:5vw;max-width:46vw}
   #duel header span {font-size:10px}

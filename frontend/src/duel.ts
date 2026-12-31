@@ -1,4 +1,4 @@
-import { beatTime, BEATS, DUEL_MS, PERIOD, WINDOW, type DuelView } from "../../shared/duel";
+import { beatTime, BEATS, DECIDE_MS, FINISH_MS, PERIOD, WINDOW, type DuelView } from "../../shared/duel";
 import { shell, isTouch } from "./dom";
 import { state } from "./state";
 import { socket } from "./network";
@@ -58,12 +58,13 @@ export function syncDuel(d:DuelView|undefined,fresh:boolean,freeze=false){
   if(fresh || panel.hidden){
     start=performance.now()-d.elapsed;
     finished=false;pressed=-1;
+    panel.classList.toggle("preview",!!state.room?.review);
     panel.hidden=false;
     shell.classList.add("in-duel");
     title.textContent=state.me?.role==="monster"?"ATRAPA AL HUMANO":"EMPUJA AL MONSTRUO";
+    if(d.bonus)title.textContent+=" · CELADOR +"+d.bonus;
     if(d.doubled) title.textContent+=" · HUMANO ×2";
     help.textContent=(shell.classList.contains("pad-active")?"A / ✕":isTouch?"TOCA LA PANTALLA":"CLIC IZQUIERDO")+" AL CRUZAR EL CENTRO";
-    playEffect("breath");
   }
   if(paused || freeze || Math.abs(performance.now()-start-d.elapsed)>400)
     start=performance.now()-d.elapsed;
@@ -73,11 +74,11 @@ export function syncDuel(d:DuelView|undefined,fresh:boolean,freeze=false){
   if(d.escaped!==undefined && !finished){
     finished=true;
     title.textContent=d.escaped?"EL HUMANO SE LIBERÓ":"EL CELADOR GANÓ";
-    if(d.escaped)playEffect("slam");
+    if(d.escaped)playEffect("shove");
   }
 }
 export function renderDuel(game:HospitalScene,d:DuelView,now:number,dt:number){
-  const ms=Math.min(DUEL_MS,Math.max(0,now-start));
+  const ms=Math.min(DECIDE_MS+FINISH_MS,Math.max(0,now-start));
   const beat=beatAt(ms), delta=ms-beatTime(beat);
   const active=beat<BEATS && !finished;
   const hit=d.hits[beat];
@@ -93,5 +94,5 @@ export function renderDuel(game:HospitalScene,d:DuelView,now:number,dt:number){
     pressed===beat?"…":ready?"¡AHORA!":"PREPÁRATE";
   if(output.textContent!==text)output.textContent=text;
   panel.classList.toggle("decided",!active);
-  game.renderDuel(ms,d.escaped,dt);
+  game.renderDuel(ms,d.escaped,dt,d.finisher);
 }

@@ -1,6 +1,7 @@
 import { $,shell } from "./dom";
 import { state,playing } from "./state";
 import { options } from "./preferences";
+import { rubPaddles } from "./aed";
 import { ownedItems } from "./inventory";
 import { selectCamera,setCameraZoom,showToast } from "./hud";
 import { SECURITY_CAMERAS } from "../../shared/map";
@@ -163,6 +164,7 @@ export function pollPad(now:number,dt:number,review:boolean){
   if(!review && down&Btn.Menu){release();actions.setPaused(true);return;}
   if(room?.duel){release();if(down&Btn.A)pressBeat();return;}
   if(!review && !playing()){release();return;}
+  if(!review && rubPaddles(look.x*dt*580)){release();return;}
   const dx=look.x*dt*options.sensitivity,dy=look.y*dt*options.sensitivity;
   if(state.tabletOpen){
     release();

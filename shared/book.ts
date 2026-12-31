@@ -14,6 +14,7 @@ const uses:Record<string,string>={
   battery:"Recarga la linterna y la tableta al recogerla.",
   medkit:"Cura una lesión o entrega el botiquín a un compañero.",
   tablet:"Consulta las cámaras, incluso desde un escondite.",
+  flashbang:"Lánzala cerca del celador para cegarlo durante tres segundos.",
   flare:"Lánzala para iluminar el pasillo y frenar al celador.",
   adrenaline:"Úsala para correr sin gastar resistencia y rescatar aliados.",
   cutters:"Abre la caja fuerte y corta las cadenas del desagüe.",

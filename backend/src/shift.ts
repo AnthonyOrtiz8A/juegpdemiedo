@@ -27,6 +27,7 @@ export class Shift {
   trickReady=0;
   tipUntil=TIPPABLE.map(()=>0);
   blackoutUntil=0;
+  outageUntil=0;
   darkX=0;
   darkZ=0;
   nextEvent=Date.now()+19000;
@@ -81,7 +82,7 @@ export class Shift {
   }
 
   resume(elapsed:number) {
-    for(const k of ["exitAt","botBlackoutAt","quietUntil","hushReady","trickReady","blackoutUntil","nextEvent","nextTry","slowedUntil"] as const)
+    for(const k of ["exitAt","botBlackoutAt","quietUntil","hushReady","trickReady","blackoutUntil","outageUntil","nextEvent","nextTry","slowedUntil"] as const)
       if(this[k]) this[k]+=elapsed;
     this.tipUntil=this.tipUntil.map(t=>t?t+elapsed:0);
   }
@@ -94,7 +95,7 @@ export class Shift {
       searched:this.searched,radio:this.radio,notes:hunter?this.notes.map(()=>""):this.notes,reverse:this.reverse,
       exitIn:this.exitAt?left(this.exitAt):-1,
       quiet:hunter?left(this.quietUntil):0,hushCooldown:left(this.hushReady),trickCooldown:left(this.trickReady),
-      blackout:left(this.blackoutUntil),darkX:this.darkX,darkZ:this.darkZ,
+      outage:left(this.outageUntil)||undefined,blackout:left(this.blackoutUntil),darkX:this.darkX,darkZ:this.darkZ,
       tipped:this.tipped(now),scratches:this.scratches,
       slowed:this.slowedUntil>now,holding:false,winded:false,chase:false,covered:false
     };

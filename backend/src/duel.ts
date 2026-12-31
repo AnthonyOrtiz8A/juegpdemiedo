@@ -1,4 +1,4 @@
-import { BEATS, beatTime, DECIDE_MS, WINDOW, type DuelView } from "../../shared/duel.js";
+import { BEATS, beatTime, DECIDE_MS, WINDOW, type Finisher, type DuelView } from "../../shared/duel.js";
 import type { Difficulty } from "../../shared/map.js";
 
 type Side={hits:number[];score:number;rtt:number};
@@ -9,14 +9,16 @@ export class Duel {
   readonly human=side();
   readonly beast=side();
   escaped?:boolean;
-  constructor(public start:number,readonly target:string,readonly monster:string,readonly doubled=false){}
+  constructor(public start:number,readonly target:string,readonly monster:string,readonly doubled=false,readonly bonus=0,readonly finisher:Finisher=Math.random()<.5?'slam':'sweep'){
+    this.beast.score=bonus;
+  }
   participant(id:string){
     return id===this.target?this.human:id===this.monster?this.beast:undefined;
   }
   view(id:string,now:number):DuelView|undefined {
     const p=this.participant(id);
     if(!p)return;
-    return {id:this.id,doubled:this.doubled || undefined,elapsed:now-this.start,hits:p.hits,mine:p.score,
+    return {id:this.id,bonus:this.bonus||undefined,finisher:this.finisher,doubled:this.doubled || undefined,elapsed:now-this.start,hits:p.hits,mine:p.score,
       rival:(p===this.human?this.beast:this.human).score,escaped:this.escaped};
   }
   press(id:string,beat:number,now:number){

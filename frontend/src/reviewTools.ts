@@ -1,6 +1,6 @@
 import { routes, type EscapeRoute } from "../../shared/book";
 import { DRAIN, PAD, stations, stationHeight } from "../../shared/expansion";
-import { EXIT_POINT, PANEL, PICKUP_LABELS, drawersFor, pickupHeight, stationAt, type Point, type Obstacle } from "../../shared/map";
+import { AED, EXIT_POINT, PANEL, PICKUP_LABELS, drawersFor, pickupHeight, stationAt, type Point, type Obstacle } from "../../shared/map";
 import { $ } from "./dom";
 import { floorOf, levels, inspectPose, type Marker } from "./reviewMap";
 import type { RoomView } from "./types";
@@ -17,11 +17,12 @@ export function reviewTools(room:RoomView,layout:Obstacle[],move:(pose:TestPose,
     poses.push(pose);
   }
   function near(p:Point,name:string,id?:string,y=1.45,type:Marker["type"]="Destino"){
-    const pose=inspectPose({...p,name,id,y,type},layout,1.45);
+    const pose=inspectPose({...p,name,id,y,type},layout,p===AED?2:1.45);
     add(name+" · Piso "+floorOf(p.x),pose);
     return pose;
   }
   const targets=new Map<string,TestPose>();
+  near(AED,"Desfibrilador",undefined,1.35);
   const panel=near(PANEL,"Generador");
   add("Urgencias",{...EXIT_POINT,yaw:0,pitch:0});
   if(room.extra){

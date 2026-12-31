@@ -19,13 +19,13 @@ const effects = {
   gateBreak:[["slam",.83,.7,.1],["crash",.78,.82,.14],["metal",.6,.58,.22],["latch",.28,.72,.46]],
   glass:[["clink",.67,1.28],["crash",.32,1.61,.08],["clink",.28,1.5,.26]],
   drag:[["drag",.78],["metal",.52,.79,.54]],
-  breath:[["pant1",.52],["pant3",.46,.9,.68]],
   knock:[["slam",.58,.79],["shut",.5,.8,.29],["slam",.47,.73,.68]],
   whisper:[["exhale",.61,1.23],["rustle",.4,.62,.2],["gasp",.29,.87,.67]],
   blackout:[["relay",.82],["electric",.32,.68,.13]],
   tv:[["flicker",.64],["electric",.43,1.33,.15],["electric",.27,.9,.77]],
   lift:[["metal",.54,.73],["drag",.61,.62,.25],["crash",.42,.8,1.52]],
   slam:[["slam",.9],["hinges",.35,.76,.15]],
+  shove:[["fabric",.46,1.16],["land",.43,1.07,.065]],
   phone:[["clink",.62,1.38],["clink",.62,1.4,.11],["clink",.57,1.4,.22],["clink",.53,1.38,1.02],["clink",.53,1.39,1.13]],
   alarm:[["relay",.46],["electric",.42,.75,.1],["metal",.38,1.36,.44]],
   evacuate:[["relay",.76],["roar",.64,.8,.2],["metal",.52,.64,.38]],
@@ -37,6 +37,8 @@ const effects = {
   supply: [[["bag","rustle","fabric"],.43]],
   help: [["relay",.44],["relay",.38,.89,.22]],
   signal: [["relay",.36,1.1]],
+  discharge:[["relay",.53],["electric",.64,1.22,.035]],
+  rub:[["scrape",.16,1.85]],
   panel: [["latch",.55],["relay",.58,1,.18],["electric",.46,1,.28]],
   injury: [["land",.74,.77],["gasp",.56,1.05,.04]],
   hide: [["scrape",.31],["rustle",.33,.86,.36]],
@@ -68,6 +70,9 @@ const effects = {
 type Effect = keyof typeof effects;
 
 const recordings={
+  grapple:new URL("./forcejeo.mp3",import.meta.url).href,
+  slam:new URL("./elevacion.mp3",import.meta.url).href,
+  sweep:new URL("./barrido.mp3",import.meta.url).href,
   water:new URL("./corriente.mp3",import.meta.url).href,
   blast:new URL("./derrumbe.mp3",import.meta.url).href,
 };
@@ -193,7 +198,7 @@ function sample(id:Clip,level:number,rate=1,delay=0,output:AudioNode=mix){
   return source;
 }
 
-function spatial(context:AudioContext,{x,z,listener:l}:Position,sound:Effect){
+function spatial(context:AudioContext,{x,z,listener:l}:Position,sound?:Effect){
   const dx=x-l.x,dz=z-l.z;
   const dy=floorY(x)-floorY(l.x);
   const dash=sound==="dash";
@@ -216,6 +221,40 @@ function spatial(context:AudioContext,{x,z,listener:l}:Position,sound:Effect){
   filter.Q.value=.4;
   filter.connect(p).connect(mix);
   return filter;
+}
+
+type FightCue={key:string;source?:AudioBufferSourceNode};
+let fight:FightCue|undefined;
+export function syncFightAudio(room?:RoomView){
+  const target=room?.grapple;
+  const finish=room?.finishing;
+  const cue=finish?.kind??"grapple";
+  const key=target && room?.phase==="playing" && !room.paused && !room.duel?.escaped
+    ? target+":"+cue : "";
+  if((fight?.key??"")===key)return;
+  fight?.source?.stop();
+  fight=undefined;
+  if(!key || !ctx || !room)return;
+  const current:FightCue={key};
+  fight=current;
+  const context=ctx;
+  const player=room.players.find(p=>p.id===target);
+  if(!player || player.x===null || player.z===null)return;
+  const out=room.duel?mix:spatial(context,{x:player.x,z:player.z,listener:{...state.pos,yaw:state.yaw,room}});
+  if(!out)return;
+  // Los golpes están dentro de las tomas, a 0,43 y 0,3 s del inicio.
+  const offset=finish?finish.elapsed-450:room.grappleElapsed??room.duel?.elapsed??0;
+  const at=context.currentTime-offset/1000;
+  void recording(context,cue).then(buffer=>{
+    if(!buffer || fight!==current)return;
+    const skip=Math.max(0,context.currentTime-at);
+    if(skip>=buffer.duration)return;
+    const source=context.createBufferSource();
+    source.buffer=buffer;
+    source.connect(out);
+    source.start(Math.max(at,context.currentTime),skip);
+    current.source=source;
+  });
 }
 
 export function playEffect(sound:Effect,position?:Position){

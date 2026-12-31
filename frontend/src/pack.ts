@@ -14,6 +14,7 @@ const shapes:Record<string,string>={
   flashlight:'<path fill="#556b6d" d="M18 25h34v13H18z"/><path fill="#9babab" d="M12 21h10l8 5v11l-8 5H12z"/><path stroke="#a3ffde" stroke-width="5" d="M12 22v19"/><path stroke="#fa5" d="M34 30h6"/>',
   medkit:'<rect fill="#c24131" x="8" y="18" width="48" height="34" rx="6"/><path d="M23 18v-7h18v7"/><path stroke="white" stroke-width="6" d="M32 25v19M23 35h18"/>',
   tablet:'<rect fill="#16272b" x="6" y="14" width="52" height="37" rx="4"/><path fill="#487374" d="M11 19h42v26H11z"/><path d="M12 32h40M32 19v26"/><circle fill="#ec6747" cx="46" cy="25" r="3"/>',
+  flashbang:'<rect x="20" y="19" width="24" height="36" rx="5" fill="#33454d"/><path d="M22 28h20M22 46h20" stroke="#86e3ff" stroke-width="4"/><path d="M27 19v-7h18l4 24M28 32v9m8-9v9"/><circle cx="21" cy="13" r="6"/>',
   flare:'<path fill="#df5335" d="M27 21h10v33H27z"/><path stroke="#f6c285" stroke-width="6" d="M32 12v8"/><path d="M27 42h10M27 48h10M17 13l4 4M43 17l4-4"/>',
   adrenaline:'<path fill="#36bba1" d="M25 19h14v25H25z"/><path d="M32 44v13M32 9v10M25 9h14M20 19h24M25 26h6M25 33h6"/>',
   cable:'<g stroke="#e2a46b" stroke-width="4"><circle cx="31" cy="31" r="20"/><circle cx="31" cy="31" r="13"/><path d="M32 44l19 10"/></g>',
@@ -45,7 +46,7 @@ export function syncPack(){
   const core=room.extra?.core;
   if(core?.digits.length)shared.push("black");
   if(core?.fuses)shared.push("fuse");
-  const count:Record<string,number>={black:core?.digits.length??0,fuse:core?.fuses??0,medkit:me.medkits,adrenaline:me.doses,flare:me.flares,...me.parts};
+  const count:Record<string,number>={black:core?.digits.length??0,fuse:core?.fuses??0,medkit:me.medkits,adrenaline:me.doses,flare:me.flares,flashbang:me.flashbangs,...me.parts};
   const key=JSON.stringify([personal,shared,count,Math.ceil(me.battery),state.selectedItem]);
   if(last===key)return;
   last=key;

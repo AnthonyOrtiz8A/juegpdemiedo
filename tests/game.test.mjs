@@ -346,6 +346,26 @@ test("La adrenalina duplica solo los aciertos del superviviente",()=>{
   assert.equal(duel.view("a",2000).doubled,true);
 });
 
+test("Última vida · el bono acumulado se suma una vez y puede decidir el duelo",()=>{
+  const d=new Duel(0,"h","m",false,150,"sweep");
+  assert.equal(d.view("h",0).rival,150);
+  assert.equal(d.view("m",0).mine,150);
+  d.press("h",0,beatTime(0));
+  d.advance(DECIDE_MS);
+  assert.equal(d.escaped,false);
+  assert.equal(d.beast.score,150);
+  assert.equal(new Duel(0,"otro","m").beast.score,0);
+});
+
+test("Desfibrilador · la electricidad vuelve después de 30 segundos sin perder el progreso",()=>{
+  const s=new Shift();
+  s.outageUntil=31000;
+  assert.equal(s.view(1000,false).outage,30000);
+  s.resume(2000);
+  assert.equal(s.view(32999,false).outage,1);
+  assert.ok(!s.view(33000,false).outage);
+});
+
 test("El forcejeo puntúa precisión, compensa latencia y admite un intento por pulso",()=>{
   const d=new Duel(0,"a","m");
   assert.equal(d.view("other",0),undefined);
@@ -395,6 +415,14 @@ test("Prueba admin · aislamiento, objetos y acciones reales de las cuatro salid
     assert.ok(result.ok,result.message);
     a.emit("practice:pause",false);
   };
+  for(const kind of ["slam","sweep"]){
+    a.emit("practice:pause",true);
+    assert.ok((await ack("review:finish",kind)).ok);
+    a.emit("practice:pause",false);
+    await waitFor(()=>room.duel?.finisher===kind);
+    await waitFor(()=>!room.duel);
+    assert.equal(room.players.find(p=>p.id===a.id).lives,3);
+  }
   const item=loot.items.find(p=>p.kind==="lever");
   await jump(item);
   assert.ok((await ack("action:collect",item.id)).ok);
@@ -773,6 +801,106 @@ async function navigate(c,room,goal,layout){
   // Al entrar en el radio de salida, el servidor termina la partida y detiene el movimiento.
   await waitFor(()=>Math.hypot(me().x-end.x,me().z-end.z)<.08 || (goal===DRAIN && room().phase==="won") || (goal===EXIT_POINT && room().extra?.core?.saved.includes(c.id)));
 }
+test("Desfibrilador · cuatro fallos como máximo, con fricción alternada antes de cada reintento",async()=>{
+  const {Defibrillator}=await import("../backend/src/defibrillator.ts");
+  const device=new Defibrillator();
+  let now=500;
+  const tryShock=()=>device.shock("a","victim",now,()=>0);
+  assert.equal(tryShock(),"blocked");
+  assert.ok(device.take("a",now));
+  assert.ok(!device.take("b",now));
+  for(let n=1;n<=4;n++){
+    assert.equal(tryShock(),"failed");
+    assert.equal(device.view("a").failures,n);
+    assert.ok(!device.rub("b",1,now+=100));
+    device.release();
+    assert.ok(device.take("a",now));
+    assert.equal(tryShock(),"blocked");
+    for(const dir of [1,-1,1,-1,1,-1]){
+      assert.equal(tryShock(),"blocked");
+      assert.ok(device.rub("a",dir,now+=150));
+      assert.ok(!device.rub("a",dir,now+=90));
+    }
+  }
+  assert.equal(tryShock(),"revived");
+  assert.equal(tryShock(),"blocked");
+  assert.ok(device.take("b",now));
+  assert.equal(device.shock("b","next",now,()=>.95),"revived");
+});
+
+test("Desfibrilador · solo cuerpos sin vidas, transporte y apagón; cegadora con retardo",{timeout:65000},async t=>{
+  const {AED,FLASH,AED_OUTAGE,isBody}=await import("../shared/map.ts");
+  const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
+  t.after(()=>clients.forEach(c=>c.disconnect()));
+  await Promise.all(clients.map(c=>once(c,"connect")));
+  const [helper,victim,monster]=clients;
+  const ack=(c,event,...args)=>c.timeout(2000).emitWithAck(event,...args);
+  let room,hunter;
+  helper.on("room:update",data=>room=data);
+  monster.on("room:update",data=>hunter=data);
+  const {code}=await ack(helper,"room:create",{name:"Médico"});
+  for(const c of [victim,monster])await ack(c,"room:join",{code});
+  await ack(helper,"game:start",{monsterId:monster.id});
+  await waitFor(()=>room?.phase==="playing" && hunter?.phase==="playing");
+  const patient=()=>room.players.find(p=>p.id===victim.id);
+  const travel=(c,d)=>navigate(c,()=>room,d);
+  const carry=()=>ack(helper,"action:carry",{targetId:victim.id});
+  const revive=()=>ack(helper,"action:revive",victim.id);
+  await seek(helper,()=>room,"flash-a");
+  assert.ok((await ack(helper,"action:collect","flash-a")).ok);
+  await travel(helper,{x:0,z:6});
+  await travel(victim,{x:0,z:1.5});
+  await travel(monster,{x:0,z:2});
+  helper.emit("action:flashbang");
+  await delay(250);
+  assert.ok(!hunter.blindIn);
+  await waitFor(()=>hunter.blindIn>FLASH.blind-500);
+  assert.equal(room.players.find(p=>p.id===helper.id).flashbangs,0);
+  assert.match((await ack(monster,"monster:scare",{targetId:victim.id})).message,/cegado/);
+  await waitFor(()=>!hunter.blindIn,4000);
+  for(let n=2;n>=0;n--){
+    await travel(monster,patient());
+    await waitFor(()=>!patient().safe && !hunter.monsterScareReadyIn,5000);
+    assert.ok((await ack(monster,"monster:scare",{targetId:victim.id})).ok);
+    if(!n){
+      await waitFor(()=>room.finishing,7000);
+      assert.ok(["slam","sweep"].includes(room.finishing.kind));
+      assert.equal(isBody(patient()),false);
+    }
+    await waitFor(()=>patient().lives===n);
+    assert.equal(isBody(patient()),n===0);
+    if(n)await waitFor(()=>!patient().respawning,5000);
+  }
+  await travel(helper,patient());
+  assert.ok((await carry()).ok);
+  assert.equal((await revive()).ok,false);
+  await travel(helper,{x:AED.x,z:AED.z-2});
+  assert.equal((await revive()).ok,false);
+  assert.equal((await ack(helper,"aed:take")).ok,false);
+  assert.ok((await ack(helper,"action:drop")).ok);
+  await waitFor(()=>!patient().carriedBy && Math.hypot(patient().x-AED.x,patient().z-AED.z)<2.4);
+  assert.equal((await revive()).ok,false);
+  assert.ok((await ack(helper,"aed:take")).ok);
+  await waitFor(()=>room.aed?.mine);
+  for(let n=0;n<=4;n++){
+    if((await revive()).ok)break;
+    assert.ok(n<4);
+    assert.ok(patient().caught && !room.shift.outage);
+    assert.equal((await revive()).ok,false);
+    await waitFor(()=>room.aed?.strokes===0);
+    for(let i=1;i<=6;i++){
+      await delay(140);
+      helper.emit("aed:rub",i%2?1:-1);
+      await waitFor(()=>room.aed?.strokes===i);
+    }
+  }
+  await waitFor(()=>patient().lives===1 && !patient().caught);
+  assert.ok(!patient().carriedBy && patient().safe);
+  assert.match((await ack(helper,"action:shift",{kind:"generator",target:"1234"})).message,/Sin corriente/);
+  assert.ok(room.shift.outage>AED_OUTAGE-1000 && room.shift.outage<=30000);
+  assert.equal((await revive()).ok,false);
+});
+
 test("La adrenalina mantiene la resistencia y permite rescatar solo a corta distancia",{timeout:45000},async t=>{
   const clients=[0,1,2].map(()=>io("http://localhost:3001",{forceNew:true,reconnection:false}));
   t.after(()=>clients.forEach(c=>c.disconnect()));
@@ -990,8 +1118,9 @@ test("Conservar piezas al reaparecer, heredarlas al quedar fuera y reparar la sa
         await waitFor(()=>!room.monsterScareReadyIn && !me(a).safe,4500);
         assert.ok((await ack(hunter,"monster:scare",{targetId:a.id})).ok);
         await waitFor(()=>duel);
+        assert.equal(duel.rival,50);
       }
-      await waitFor(()=>me(a).lives===lives,lives?1000:DUEL_MS+1000);
+      await waitFor(()=>me(a).lives===lives,lives?1000:DUEL_MS+2000);
       assert.equal(room.grapple,undefined);
       if (!lives) break;
       await waitFor(()=>!me(a).respawning);

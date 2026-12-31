@@ -119,7 +119,7 @@ socket.on("pickup:found",({playerId,kind}:{playerId:string;kind:PickupKind})=>{
 });
 socket.on("monster:jammed",()=>notice("El celador interfiere las linternas"));
 socket.on("player:scared",e=>notice(e.name+(e.out?" se queda sin vidas":" pierde una vida")));
-socket.on("flare:used",e=>{ambient({...e,kind:"flare"});scene.reach(e.playerId,false,"throw");scene.addFlare(e.x,e.z,e.fromX,e.fromZ);notice(e.name+" lanza una bengala");});
+socket.on("flare:used",e=>{ambient({...e,kind:"flare"});scene.reach(e.playerId,false,"throw");scene.addFlare(e.x,e.z,e.fromX,e.fromZ,e.flash);notice(e.name+(e.flash?" lanza una cegadora":" lanza una bengala"));});
 socket.on("game:end",e=>finish(e.phase==="won"?"El equipo escapó":"El celador ganó"));
 for(const c of clients) c.on("disconnect",()=>{if(!ended) finish("Se perdió la conexión");});
 

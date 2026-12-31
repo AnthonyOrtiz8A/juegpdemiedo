@@ -18,6 +18,7 @@ export interface PlayerView {
   medkits: number;
   doses: number;
   flares: number;
+  flashbangs:number;
   hasTablet: boolean;
   look: number;
   stamina: number;
@@ -53,6 +54,10 @@ export interface RoomView {
   adrenalineIn?:number;
   rescueId?:number;
   grapple?:string;
+  grappleElapsed?:number;
+  blindIn?:number;
+  aed?:import("../../shared/map").AedView;
+  finishing?:{kind:import('../../shared/duel').Finisher;elapsed:number};
   duel?:import("../../shared/duel").DuelView;
   shift:import("../../shared/map").ShiftView;
   code: string;

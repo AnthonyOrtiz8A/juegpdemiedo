@@ -100,6 +100,11 @@ export const APP_MARKUP = `
     <div id="team-signal" hidden><i data-lucide="arrow-up"></i><span></span></div>
     <div id="sound-radar" aria-hidden="true"><div id="bearing-arrow"><i data-lucide="footprints"></i></div></div>
     <div class="crosshair"><span></span><span></span></div>
+    <div id="aed" hidden>
+      <strong id="aed-label"></strong>
+      <div id="aed-motion" hidden><i></i><i></i></div>
+      <span id="aed-hint"></span><div id="aed-track"><i id="aed-level"></i></div>
+    </div>
     <div class="interaction-prompt" id="interaction-prompt" hidden><kbd id="interaction-key">E</kbd><span id="interaction-label"></span></div>
     <p class="lock-hint" id="lock-hint" hidden>HAZ CLIC O ARRASTRA PARA MIRAR CON EL RATÓN</p>
     <div class="game-controls" id="desktop-controls"></div>
@@ -161,6 +166,7 @@ export const APP_MARKUP = `
       <button id="next-camera" type="button" aria-label="Cámara siguiente"><i data-lucide="chevron-right"></i></button>
     </nav>
   </section>
+  <div id="flash-blind" hidden></div>
   <div class="pause-overlay" id="pause-overlay" hidden>
     <div class="pause-panel">
       <h2 id="pause-title">PAUSA</h2>
@@ -171,6 +177,8 @@ export const APP_MARKUP = `
         <div><select id="test-place"></select><button id="test-go">Ir</button></div>
         <label for="test-route">Reiniciar con los requisitos de salida listos</label>
         <div><select id="test-route"></select><button id="test-prepare">Preparar</button></div>
+        <label>Remates del celador</label>
+        <div><button id="test-slam">Elevación y golpe</button><button id="test-sweep">Barrido</button></div>
         <button id="test-back">Volver al visor</button>
       </section>
       <button class="action-button action-secondary" id="pause-settings" type="button">AJUSTES Y PERSONAJE</button>

@@ -2,7 +2,7 @@ import { accents, pickupModel } from "./pickupModels";
 import { ExtendedWing } from "./extendedWing";
 import { zone, CORE, BIO_Z, BIO, ROOF, PSY } from "../../shared/expansion";
 import { duelView } from "./duelScene";
-import { DECIDE_MS } from "../../shared/duel";
+import { DECIDE_MS, FINISH_MS, type Finisher } from "../../shared/duel";
 import {WardEffects} from "./wardEffects";
 import {options} from "./preferences";
 import { firstPersonArm, orderly, survivor } from "./characters";
@@ -14,7 +14,7 @@ import { serviceWing, WingMotion } from "./wing";
 import { addLaboratory } from "./labEscape";
 import { batchHospital, makeDrape, monitor } from "./hospital";
 import * as THREE from "three";
-import { collisionLayout, powered, DRAWER_FLIGHT_MS, drawersFor, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
+import { AED, FLASH, isBody, collisionLayout, powered, DRAWER_FLIGHT_MS, drawersFor, pickupHeight, SECURITY_CAMERAS, PANEL, SCARE_MS, PICKUP_LABELS, PASSAGES, PASSAGE_WIDTH, SECTORS, LAB_GATE, LAB, WEST_EDGE, roomName, type Parts, BASE_EDGE, LANDING, RISE, STAIRS, DOORS, floorY, BOUNDS, EXIT_POINT, LIGHT_ZONES, OBSTACLES, wrapAngle } from "../../shared/map";
 import type { Obstacle } from "../../shared/map";
 import type { PickupKind, PickupView, PlayerView, RoomView, Role } from "./types";
 
@@ -50,6 +50,7 @@ interface Remote {
 }
 
 interface FlareLight {
+  grenade:THREE.Mesh;
   flight: number;
   light: THREE.PointLight;
   glow: THREE.Mesh;
@@ -581,7 +582,7 @@ export class HospitalScene {
   private variant=Math.floor(Math.random()*3);
   private observed="";
   wing!:WingMotion;
-  private grapple?: {id:string;key:string;view:ReturnType<typeof duelView>;push:number;strike:number};
+  private grapple?: {id:string;key:string;view:ReturnType<typeof duelView>;push:number;strike:number;sweep:boolean};
   private duelCamera=false;
   private syncGrapple(room:RoomView){
     const h=room.players.find(p=>p.id===room.grapple);
@@ -598,16 +599,21 @@ export class HospitalScene {
     const key=[h.id,h.x,h.z,m.x,m.z,...room.closed,"|",...room.blocked].join(",");
     if(this.grapple?.key!==key){
       const view=duelView({x:h.x,z:h.z},{x:m.x,z:m.z},m.yaw,collisionLayout(room.closed,room.blocked,!!room.extra));
-      this.grapple={id:h.id,key,view,push:0,strike:0};
+      this.grapple={id:h.id,key,view,push:0,strike:0,sweep:false};
+    }
+    if(room.finishing && !room.duel){
+      this.grapple.strike=Math.max(0,Math.min(1,room.finishing.elapsed/FINISH_MS));
+      this.grapple.sweep=room.finishing.kind==="sweep";
     }
   }
-  renderDuel(ms:number,escaped:boolean|undefined,dt:number){
+  renderDuel(ms:number,escaped:boolean|undefined,dt:number,kind?:Finisher){
     const g=this.grapple;
     if(!g)return;
     const {x,y,z,cx,cy,cz}=g.view;
     const finish=escaped===undefined?0:ease(ms,DECIDE_MS,DECIDE_MS+380);
     g.push=escaped?finish:0;
-    g.strike=escaped?0:finish;
+    g.strike=escaped===false?Math.max(0,(ms-DECIDE_MS)/FINISH_MS):0;
+    g.sweep=kind==="sweep";
     if(!this.duelCamera){
       this.duelCamera=true;
       this.setZoom(false,true);
@@ -617,9 +623,9 @@ export class HospitalScene {
     }
     const camera=this.camera;
     camera.position.set(cx,cy,cz);
-    camera.lookAt(x,y+1.04,z);
+    camera.lookAt(x,y+1.09+.17*pulse(g.strike,0,.31,.56)-.42*ease(g.strike,.38,.74),z);
     const dist=Math.hypot(cx-x,cy-y-1.04,cz-z);
-    const fov=THREE.MathUtils.clamp(2*Math.atan(Math.max(1.6,1.36/camera.aspect)/dist)*180/Math.PI,48,108);
+    const fov=THREE.MathUtils.clamp(2*Math.atan(Math.max(1.84,1.36/camera.aspect)/dist)*180/Math.PI,48,108);
     if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
     this.update(dt);
     this.render();
@@ -637,6 +643,7 @@ export class HospitalScene {
     this.extended.warmup(!!room.introMs);
     this.syncGrapple(room);
     this.wing.view=room.shift;
+    this.extended.powered=!room.shift.outage && powered(room.panel);
     this.setExitOpen(room.shift.exitIn===0);
     this.effects.sync(room);
     this.work=this.effects.motion.get(me.id);
@@ -823,7 +830,11 @@ export class HospitalScene {
       glow.add(stick);
       glow.visible = false;
       this.scene.add(light, glow);
-      this.flares.push({light,glow,flight:.6,born:-10,start:new THREE.Vector3(),end:new THREE.Vector3()});
+      const grenade=pickupModel("flashbang");
+      grenade.visible=false;
+      grenade.scale.setScalar(.6);
+      this.scene.add(grenade);
+      this.flares.push({light,glow,grenade,flight:.6,born:-10,start:new THREE.Vector3(),end:new THREE.Vector3()});
     }
     this.monster = this.hunter.group;
     this.monster.visible = false;
@@ -1062,6 +1073,30 @@ export class HospitalScene {
   private buildBoard(metal: THREE.Material, dark: THREE.Material): void {
     const {x,z} = PANEL;
     const start=this.scene.children.length;
+    this.sign("✚  DESFIBRILADOR",AED.x,2.25,AED.z-.07,Math.PI,2.7,"#137a69");
+    const station=new THREE.Group();
+    station.position.set(AED.x,0,AED.z);
+    station.rotation.y=-Math.PI/2;
+    this.scene.add(station);
+    const face=new THREE.MeshBasicMaterial({color:0xbadad4});
+    const mint=new THREE.MeshBasicMaterial({color:0x48ffb6});
+    const part=(dx:number,h:number,dz:number,w:number,height:number,depth:number,mat:THREE.Material)=>
+      this.box(station,[w,height,depth],[dx,h,dz],mat);
+    part(.15,1.33,0,.37,1.05,1.23,metal);
+    part(-.05,1.35,0,.076,.91,1.12,face);
+    part(-.1,1.45,-.12,.048,.4,.69,dark);
+    const ecg=[[-.42,0],[-.2,0],[-.16,-.065],[-.13,.145],[-.1,-.108],[-.07,.045],[-.04,0],[.18,0]];
+    for(let i=1;i<ecg.length;i++){
+      const [z0,v]=ecg[i-1],[z1,next]=ecg[i];
+      const stroke=part(-.13,1.45+(v+next)/2,(z0+z1)/2,.015,.014,.005+Math.hypot(z1-z0,next-v),mint);
+      stroke.rotation.x=-Math.atan2(next-v,z1-z0);
+    }
+    for(const side of [-1,1]){
+      part(-.13,1.06,side*.27,.122,.155,.43,dark);
+      part(-.21,1.07,side*.27,.063,.065,.25,metal);
+    }
+    part(-.11,1.44,.38,.046,.24,.24,PICKUP_MATS.screen);
+    for(const k of [0,1])part(-.14,1.44,.38,.02,k?.16:.047,k?.047:.16,face);
     this.sign("⚡  TABLERO",x-.08,2.41,z,-Math.PI/2,1.55,"#935112");
     this.box(this.scene,[.18,1.2,1.1],[x+.1,1.5,z],metal);
     this.box(this.scene,[.03,1.07,.96],[x,1.5,z],dark);
@@ -1547,7 +1582,7 @@ export class HospitalScene {
     const survivors = players.filter(player => player.role === "survivor");
     // Conservar el modelo local entre consultas para no regenerar el esqueleto al cambiar de vista.
     const showSelf = surveillance || this.avatars.has(ownId);
-    const activeIds = new Set(survivors.filter(p => (showSelf || p.id!==ownId) && !p.caught && !p.respawning).map(p=>p.id));
+    const activeIds = new Set(survivors.filter(p => (showSelf || p.id!==ownId || isBody(p)) && (!p.caught || isBody(p)) && !p.respawning).map(p=>p.id));
     for (const [id, remote] of this.avatars) {
       if (!activeIds.has(id) || survivors.find(p=>p.id===id)?.look!==remote.player.look) {
         this.scene.remove(remote.model.group,remote.aura);
@@ -1582,7 +1617,7 @@ export class HospitalScene {
         remote.z = player.z;
       }
       remote.player = player;
-      remote.model.group.visible = player.id!==watched && (surveillance || (player.id!==ownId && player.carriedBy !== ownId && own?.carriedBy !== player.id)) && (!player.hidden || remote.hide<1);
+      remote.model.group.visible = player.id!==watched && (surveillance || ((player.id!==ownId || isBody(player)) && player.carriedBy !== ownId && (own?.caught || own?.carriedBy !== player.id))) && (!player.hidden || remote.hide<1);
       remote.aura.visible = player.id!==watched && !surveillance && player.id!==ownId && player.injured && own?.role==="survivor" && player.carriedBy!==ownId;
       if (player.hidden) remote.aura.position.set(player.x,floorY(player.x)+1,player.z);
       remote.model.lamp.visible = remote.model.beam.visible = player.id!==ownId && player.flashlight && player.battery > 0;
@@ -1631,7 +1666,7 @@ export class HospitalScene {
     }
   }
 
-  addFlare(x: number, z: number, fromX: number, fromZ: number): void {
+  addFlare(x: number, z: number, fromX: number, fromZ: number,flash=false): void {
     const slot = this.flares.reduce((a,b) => a.born < b.born ? a : b);
     slot.born = this.time;
     slot.start.set(fromX, floorY(fromX)+1.21,fromZ);
@@ -1639,7 +1674,11 @@ export class HospitalScene {
     slot.flight=.48+Math.min(5,Math.hypot(x-fromX,z-fromZ))*.041;
     slot.glow.rotation.order="YXZ";
     slot.glow.rotation.y=Math.atan2(x-fromX,z-fromZ);
-    slot.glow.visible = true;
+    slot.light.color.setHex(flash?0xc8eaff:0xff6224);
+    slot.light.intensity=0;
+    slot.grenade.visible=flash;
+    if(flash)slot.flight=FLASH.flight/1000;
+    slot.glow.visible = !flash;
   }
 
   resetEffects(): void {
@@ -1647,6 +1686,7 @@ export class HospitalScene {
     this.raging=false;
     this.drive=this.support=0;
     for (const flare of this.flares) {
+      flare.grenade.visible=false;
       flare.born = -10;
       flare.light.intensity = 0;
       flare.glow.visible = false;
@@ -1712,6 +1752,11 @@ export class HospitalScene {
       model.group.position.set(remote.x,footLevel+floorY(remote.x)-.24*hidden,remote.z);
       remote.aura.position.set(remote.x,floorY(remote.x)+1,remote.z);
       model.group.rotation.y = remote.yaw;
+      if(isBody(player)){
+        model.group.rotation.x=0;
+        model.fallen(!!player.carriedBy);
+        continue;
+      }
       const motion=this.effects.motion.get(player.id);
       const slide=player.sliding?remote.leap:0;
       model.animate(this.time,dt,dx,dz,player,player.sliding?0:remote.leap,hidden,motion);
@@ -1740,12 +1785,12 @@ export class HospitalScene {
       if(human && human.model.group.visible){
         human.model.group.position.set(a.x,floorY(a.x)+footLevel,a.z);
         human.model.group.rotation.set(0,yaw,0);
-        human.model.struggle(this.time,grip.push,grip.strike);
+        human.model.struggle(this.time,grip.push,grip.strike,grip.sweep);
       }
       if(this.monster.visible){
         this.monster.position.set(b.x,floorY(b.x)+footLevel,b.z);
         this.monster.rotation.y=yaw+Math.PI;
-        this.hunter.struggle(this.time,grip.push,grip.strike);
+        this.hunter.struggle(this.time,grip.push,grip.strike,grip.sweep);
       }
     }
     for (const mesh of this.pickups.values()) {
@@ -1778,8 +1823,19 @@ export class HospitalScene {
       }
     }
     for (const flare of this.flares) {
-      if (!flare.glow.visible) continue;
       const age = this.time - flare.born;
+      if(flare.grenade.visible){
+        const t=Math.min(1,age/flare.flight);
+        flare.grenade.position.lerpVectors(flare.start,flare.end,t);
+        flare.grenade.position.y+=4.905*flare.flight**2*t*(1-t);
+        flare.grenade.rotation.set(8*t,4*t,1.3*t);
+        flare.light.position.copy(flare.grenade.position);
+        flare.light.position.y+=.32;
+        if(t===1)flare.light.intensity=(options.flicker?96:15)*(1-ease(age,flare.flight,flare.flight+.32));
+        if(age>=flare.flight+.32)flare.grenade.visible=false;
+        continue;
+      }
+      if (!flare.glow.visible) continue;
       if (age >= 8) {
         flare.light.intensity = 0;
         flare.glow.visible = false;
@@ -1812,7 +1868,7 @@ export class HospitalScene {
     // cuando su sector se queda sin corriente, incluso con calidad baja.
     const shift=this.wing.view;
     const alarm=shift && shift.exitIn>=0;
-    const power=(x:number,z:number)=>shift?.blackout?THREE.MathUtils.smoothstep(Math.hypot(x-shift.darkX,z-shift.darkZ),8,12):1;
+    const power=(x:number,z:number)=>shift?.outage?0:shift?.blackout?THREE.MathUtils.smoothstep(Math.hypot(x-shift.darkX,z-shift.darkZ),8,12):1;
     if(!this.titleMode){
       const eye=this.camera.position;
       const lower=THREE.MathUtils.smoothstep(-eye.x,14.5,22.5);
@@ -1838,7 +1894,8 @@ export class HospitalScene {
       }
       else if(lower>.5)this.emergency.position.set(-24,-1.32,-24);
       else this.emergency.position.set(-5.3,2.8,-26);
-      this.emergency.intensity=ENVIRONMENT_LIGHT*(area?(tunnel?gallery*3+gateLight*6:area===PSY?17:11):alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
+      if(this.duelCamera)this.emergency.position.copy(eye);
+      this.emergency.intensity=ENVIRONMENT_LIGHT*(this.duelCamera?29:area?(tunnel?gallery*3+gateLight*6:area===PSY?17:11):alarm?(options.flicker?19+8*Math.sin(4*this.time):18):lab?24:lower>.5?15:9)*power(this.emergency.position.x,this.emergency.position.z);
     }
     this.flickerLights.forEach((lamp, lampIndex) => {
       const base = Number(lamp.userData.baseIntensity ?? 9);

@@ -1,6 +1,6 @@
 import { airParts, DRAIN_END, stationHeight, centralZ, CORE, BIO, BIO_Z, DRAIN, PAD, PSY, ROOF, flights, gates, stations } from "../../shared/expansion";
 import {
-  BASE_EDGE, BOUNDS, DOORS, drawersFor, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
+  AED, BASE_EDGE, BOUNDS, DOORS, drawersFor, EXIT_POINT, LAB, LAB_GATE, LANDING, LOWER, MONSTER_SPAWN,
   PANEL, PICKUP_LABELS, RISE, SECURITY_CAMERAS, SERVICE_STAIRS, SPAWN_POINTS, STAIRS, WEST_EDGE,
   collisionLayout, floorY, hasLineOfSight, pickupHeight, resolveMove, dealLoot, stationAt, roomName, yawTo,
   type CameraPoint, type Obstacle, type Point
@@ -40,6 +40,7 @@ export function makeReview(extended:boolean, random=Math.random){
     markers.push({x:p.x,z:p.z,type,name,id,y});
   }
   add(EXIT_POINT,"Destino","Salida de Urgencias");
+  add(AED,"Destino","Desfibrilador",undefined,1.35);
   add(PANEL,"Destino","Generador");
   add(SPAWN_POINTS[0],"Destino","Inicio del equipo");
   add(MONSTER_SPAWN,"Destino","Celador",undefined,1.26);
@@ -70,7 +71,7 @@ export function inspectPose(p:Marker,layout:Obstacle[],reach?:number){
   // Las estanterías del archivo son decorativas y no aparecen en la colisión.
   // Acercarse desde el pasillo central evita colocar la cámara entre los libros.
   const shelf=p.x>PSY+3 && p.x<PSY+12 && p.z>=-20.5 && p.z<=-11.5;
-  const start=central || (shelf && p.z>-16)?Math.PI:p.type==="Sala"?-Math.sign(p.x)*Math.PI/2:0;
+  const start=p.x===AED.x && p.z===AED.z?Math.PI:central || (shelf && p.z>-16)?Math.PI:p.type==="Sala"?-Math.sign(p.x)*Math.PI/2:0;
   for(const r of [reach??distance,1.4,.85]){
     for(let i=0;i<16;i++){
       const angle=start+i*Math.PI/8;

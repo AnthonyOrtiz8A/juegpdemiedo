@@ -767,14 +767,17 @@ input { -webkit-user-select: text; user-select: text; }
 #rotate-phone h2 { margin:18px 0 6px; font:700 32px var(--display); }
 #rotate-phone p { margin:0 auto; max-width:26ch; color:#c2cdc6; }
 
+#flash-blind{position:absolute;inset:0;background:#dae6e9;pointer-events:none;z-index:7}
+#slot-flashbang svg,#use-flashbang svg{color:#95e6ff}
+#slot-flashbang span{font-size:11px}
 #slot-adrenaline svg, #use-adrenaline svg { color:#55efd2; }
 #slot-adrenaline span { font-size:11px; }
-.touch-device #inventory:has(#slot-adrenaline:not([hidden])) .item-slot {
+.touch-device #inventory:has(:is(#slot-adrenaline,#slot-flashbang):not([hidden])) .item-slot {
   width:clamp(40px,8vw,67px);
 }
 @media(max-width:720px) {
-  .touch-device #inventory:has(#slot-adrenaline:not([hidden])) .item-slot span {display:none;}
-  .touch-device #inventory:has(#slot-adrenaline:not([hidden])) .item-slot {justify-content:center;}
+  .touch-device #inventory:has(:is(#slot-adrenaline,#slot-flashbang):not([hidden])) .item-slot span {display:none;}
+  .touch-device #inventory:has(:is(#slot-adrenaline,#slot-flashbang):not([hidden])) .item-slot {justify-content:center;}
 }
 
 .mode-choice {display:flex; border:1px solid #839b9566; background:#07110fea; margin:0 0 14px;}

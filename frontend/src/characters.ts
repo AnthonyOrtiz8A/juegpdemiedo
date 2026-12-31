@@ -239,6 +239,7 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
   let reachStart=-10,gesture:Gesture="pickup",wasAirborne=false,landed=-10;
   function reach(time:number,kind:Gesture="pickup") { reachStart=time; gesture=kind; }
   function animate(time:number,dt:number,dx:number,dz:number,player:Pick<PlayerView,"injured"|"carriedBy"|"carrying"|"sprint"|"pitch"|"crouching"|"hidden"|"exhausted">,leap:number,hide:number,work:Activity|null) {
+    m.root.rotation.set(0,0,0);
     const {injured,carriedBy,carrying,sprint}=player;
     pitch=follow(pitch,player.pitch,15,dt);
     crouch=follow(crouch,Number(player.crouching),12,dt);
@@ -302,7 +303,25 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
       hand.rotation.y=side*(.54*heal+.23*twist);
     }
   }
-  function struggle(t:number,push:number,fall:number){
+  // El cuerpo conserva el esqueleto y el uniforme del jugador.
+  function fallen(carried:boolean){
+    lamp.visible=beam.visible=false;
+    model.shadow.visible=false;
+    m.root.position.set(0,carried?1.32:.155,carried?-.28:0);
+    torso.rotation.set(carried?-.28:.015,0,0);
+    head.rotation.set(carried?-.43:.08,.37,-.06);
+    for(const {side,thigh,shin,foot,arm,forearm,hand} of joints){
+      thigh.rotation.set(carried?.24:(side>0?.18:.04),0,side*.16);
+      shin.rotation.set(carried?-.9:side>0?-.36:-.08,0,0);
+      foot.rotation.set(.05,side*.28,0);
+      arm.rotation.set(carried?.8:-.04,0,side*(side>0?.55:.32));
+      forearm.rotation.set(carried?.64:.12,0,0);
+      hand.rotation.set(-.13,0,0);
+    }
+    m.root.rotation.set(carried?-.85:Math.PI/2,0,carried?Math.PI/2:0);
+  }
+  function struggle(t:number,push:number,fall:number,sweep=false){
+    m.root.rotation.set(0,0,0);
     lamp.visible=beam.visible=false;
     const strain=.032*Math.sin(t*10)+.015*Math.sin(t*28);
     const hip=.81+strain+.05*push-.18*fall, lean=-.21+strain-.21*push+.49*fall;
@@ -317,8 +336,25 @@ export function survivor(variant: number, beamMaterial: THREE.Material) {
       arm.rotation.z=.11*side;
       hand.rotation.x=-.46;
     }
+    if(!fall)return;
+    const lift=sweep?0:pulse(fall,0,.36,.62);
+    const drop=ease(fall,sweep?.24:.38,sweep?.57:.66);
+    const bounce=pulse(fall,.65,.71,.84);
+    m.root.position.set(sweep?.21*pulse(fall,.2,.48,.96):0,hip*(1-drop)+.155*drop+.54*lift+.07*bounce,0);
+    m.root.rotation.set(drop*Math.PI/2-.12*lift-.09*bounce,0,sweep?-.68*pulse(fall,.19,.51,.94):0);
+    torso.rotation.x=lean*(1-drop);
+    head.rotation.x=.18*lift+.12*drop;
+    for(const {side,thigh,shin,foot,arm,forearm} of joints){
+      thigh.rotation.x=thigh.rotation.x*(1-drop)+drop*(.1+.08*side)+.32*side*lift;
+      shin.rotation.x=shin.rotation.x*(1-drop)-drop*(.2+.16*side);
+      foot.rotation.x*=1-drop;
+      arm.rotation.z+=side*(.64*drop+.32*lift);
+      arm.rotation.x*=1-drop;
+      forearm.rotation.x*=1-.93*drop;
+    }
+    if(fall>.93)fallen(false);
   }
-  return { ...model, lamp, beam, animate, reach, struggle };
+  return { ...model, lamp, beam, animate, reach, struggle, fallen };
 }
 
 export function orderly() {
@@ -526,18 +562,25 @@ export function orderly() {
       hand.rotation.x=-.27-.46*grab;
     }
   }
-  function struggle(t:number,push:number,attack:number){
+  function struggle(t:number,push:number,attack:number,sweep=false){
     const strain=.035*Math.sin(t*10)+.02*Math.cos(t*17);
-    const hip=1.01+strain-.13*attack, lean=-.42+strain+.65*push-.36*attack;
+    const wind=pulse(attack,0,.32,.56);
+    const blow=pulse(attack,.31,.6,1);
+    const twist=sweep?-.84*wind+1.07*blow:0;
+    const hip=1.01+strain+(sweep?-.32:.14)*wind-.29*blow;
+    const lean=-.42+strain+.65*push+(sweep?-.36:.5)*wind-.65*blow;
     m.root.position.set(0,hip,0);
-    spine.rotation.set(lean,.08*Math.sin(t*6),.04*Math.sin(t*8));
+    spine.rotation.set(lean,twist+.08*Math.sin(t*6),.04*Math.sin(t*8)+.31*twist);
     head.rotation.set(-lean-.42+.51*push,.13*Math.sin(t*7),.09*Math.cos(t*5));
     jaw.rotation.x=.29+.15*Math.sin(t*11)+.35*(push+attack);
     for(const {side,thigh,shin,foot,arm,forearm,hand} of joints){
       bend(thigh,shin,foot,hip-.104,side*.29,.54,1);
       thigh.rotation.z=.19*side;
       foot.rotation.z=-side*.19;
-      bend(arm,forearm,hand,.34+strain+.36*push,.56+.22*attack-.19*push,.675,-1,lean);
+      const reach=sweep && side<0?-.52:.32;
+      bend(arm,forearm,hand,.34+strain+.36*push+(sweep?.5:-.64)*wind+.53*blow,
+        .56+reach*wind+.29*blow-.19*push,.675,-1,lean);
+      if(sweep && side>0)thigh.rotation.x+=.76*blow;
       arm.rotation.z=side*(.025+.67*push);
       hand.rotation.x=-.7;
     }

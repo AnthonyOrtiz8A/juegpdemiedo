@@ -18,9 +18,10 @@ import {showFinale,finaleActive} from "./finale";
 import type {GameEndEvent} from "./network";
 import { openProtocol } from "./protocol";
 import { stations, colors, radioRequirement, stationHeight } from "../../shared/expansion";
-import { stationAt, ADRENALINE, nearStand, drawersFor, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
+import { syncAed } from "./aed";
+import { AED, AED_REACH, AED_STROKES, nearAed, isBody, stationAt, ADRENALINE, nearStand, drawersFor, TIPPABLE, CARTS, cartAt, doorKey, pickupHeight, roomName, PANEL, powered, DOORS, floorY, collisionLayout, OBSTACLES, SECURITY_CAMERAS, SCARE_RANGE, LAB_GATE, SPEED, distanceToBoxCenter, findVault, hasLineOfSight, inLight, nearestHideSpot, resolveMove, wrapAngle } from "../../shared/map";
 import type { Difficulty, Obstacle, TurnReport } from "../../shared/map";
-import { soundStep, injurySound, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
+import { syncFightAudio, soundStep, injurySound, breathe, heartbeat, spatialSound, playEffect, unlockAudio } from "./audio";
 import { $, canvas, isTouch, shell } from "./dom";
 import { ownedItems, type Item } from "./inventory";
 import * as hud from "./hud";
@@ -91,6 +92,12 @@ export function setPaused(next: boolean): void {
         setPaused(false);
       });
     },backToReview);
+    if(state.room?.review)for(const kind of ["slam","sweep"]){
+      $("#test-"+kind).onclick=()=>socket.emit("review:finish",kind,(r:ActionResult)=>{
+        if(r.ok)setPaused(false);
+        else $("#pause-note").textContent=r.message??"No disponible.";
+      });
+    }
     if (document.pointerLockElement === canvas) releasePointerLock();
   }
 }
@@ -98,10 +105,12 @@ export function setPaused(next: boolean): void {
 export function resetToSetup(): void {
   leaveReview();
   const scene = getScene();
+  $("#flash-blind").hidden=true;
   $("#watch").hidden=$("#activity").hidden=true;
   shell.classList.remove("watching");
   syncIntro(0,scene);
   syncDuel(undefined,false);
+  syncFightAudio();
   state.room = null;
   syncShift();
   state.me = undefined;
@@ -210,6 +219,7 @@ export function renderRoom(next: RoomView): void {
     state.vault=null;
     closeTablet();
     if(next.duel){
+      breathe(performance.now(),100,true);
       $<HTMLDialogElement>("#archive").close();
       $<HTMLDialogElement>("#journal").close();
       $<HTMLDialogElement>("#options").close();
@@ -220,6 +230,7 @@ export function renderRoom(next: RoomView): void {
       state.pos.x=self.x; state.pos.z=self.z;
     }
   }
+  syncFightAudio(next);
   syncDuel(next.duel,fresh,next.paused);
   syncIntro(next.introMs ?? 0,scene,next.radioMs,state.me?.role==="monster");
   if (radioEnded && next.practice && state.paused && next.phase==="playing") socket.emit("practice:pause",true);
@@ -279,6 +290,19 @@ export function renderRoom(next: RoomView): void {
     state.lastHudKey = role;
     hud.applyRoleLayout(role);
   }
+  const blind=$("#flash-blind");
+  blind.hidden=!next.blindIn || next.phase!=="playing";
+  if(!blind.hidden){
+    blind.style.background=options.flicker?"#dae6e9":"#282d31";
+    blind.style.opacity=String(Math.min(1,next.blindIn!/1050));
+  }
+  if(previous?.caught && !me.caught){
+    closeTablet();
+    state.watchId="";
+    resetInput();
+    state.flashlightOn=true;
+    if(me.x!==null && me.z!==null){state.pos.x=me.x;state.pos.z=me.z;}
+  }
   const watching=me.caught && next.phase==="playing";
   if(watching && !previous?.caught){ state.watchId="";releasePointerLock();resetInput(); }
   shell.classList.toggle("watching",watching);
@@ -311,6 +335,7 @@ export function renderRoom(next: RoomView): void {
     if (role === "survivor") hud.updateInventory(me, next, !!medkitRecipient());
     hud.updateControls(me,next,canJump);
   }
+  syncAed();
   hud.updateStatus(me, next);
   shell.classList.toggle("is-injured", me.injured);
   shell.classList.toggle("is-hidden", me.hidden);
@@ -499,7 +524,7 @@ function updateInteractionTarget(touch=false) {
   // In reach beats far away; within reach, prefer what's under the crosshair.
   function offer(candidate: InteractionTarget, bias = 0): void {
     if(touch){
-      if(!candidate.reachable || candidate.kind==="drop")return;
+      if(!candidate.reachable || candidate.id==="drop")return;
       const {x,z,width,height,depth}=candidate,y=floorY(x)+candidate.y;
       hitBox.min.set(x-width/2,y-height/2,z-depth/2);
       hitBox.max.set(x+width/2,y+height/2,z+depth/2);
@@ -530,6 +555,18 @@ function updateInteractionTarget(touch=false) {
               width:1,height:2.2,depth:1,color:0x45ffe0},distance,ADRENALINE.reach),-10);
           }
         }
+      }
+      const atStation=!monster && nearAed(pos);
+      if(atStation && !room.aed){
+        const dropping=me.carrying && room.players.some(p=>p.id===me.carrying && isBody(p));
+        const ready=!room.shift.outage && !me.carrying && room.players.some(p=>isBody(p) &&
+          !p.carriedBy && p.x!==null && p.z!==null && nearAed({x:p.x,z:p.z}));
+        const d=aim(AED.x,AED.z,1.35,AED_REACH);
+        if((dropping || ready) && d!==null && (touch || state.pitch>-.53))
+          offer(withReach({id:dropping?"aed-drop":"aed",action:"E",
+            label:dropping?"Dejar el cuerpo en el suelo":"Tomar las palas del desfibrilador",
+            ...AED,y:1.35,width:1.24,height:1.08,depth:.48,color:0x58ffcb,
+            kind:dropping?"drop":undefined,job:dropping?undefined:{kind:"aed",target:"pads"}},d,AED_REACH),-5);
       }
       if (me.carrying) {
         const partner = room.players.find(p => p.id === me.carrying);
@@ -606,7 +643,24 @@ function updateInteractionTarget(touch=false) {
       }
       if (!me.carrying) {
         for (const p of room.players) {
-          if (p.id===me.id || p.role!=="survivor" || p.hidden || p.caught || p.x===null || p.z===null) continue;
+          if (p.id===me.id || p.role!=="survivor" || p.hidden || p.respawning || p.x===null || p.z===null) continue;
+          if(p.caught){
+            if(atStation && nearAed({x:p.x,z:p.z}) && isBody(p) && !p.carriedBy && room.aed){
+              if(room.aed.mine && room.aed.strokes===AED_STROKES && (touch || state.pitch<-.24)){
+                const d=aim(p.x,p.z,.18,2.4);
+                if(d!==null)offer(withReach({id:"shock:"+p.id,action:"E",label:"Reanimar a "+p.name,
+                  x:p.x,z:p.z,y:.2,width:1.72,height:.46,depth:.85,color:0x7aeacf,
+                  job:{kind:"revive",target:p.id}},d,2.4),-5);
+              }
+              continue;
+            }
+            if(!monster && isBody(p) && !p.carriedBy && !me.injured){
+              const d=aim(p.x,p.z,.2,2.4);
+              if(d!==null)offer(withReach({id:"body:"+p.id,kind:"carry",action:"E",label:"Cargar el cuerpo de "+p.name,
+                x:p.x,z:p.z,y:.18,width:1.15,height:.38,depth:1.15,color:0x7aeacf,carryId:p.id},d,2.4),-1.3);
+            }
+            continue;
+          }
           if (monster ? p.safe : (!p.injured || !!p.carriedBy || (!me.medkits && me.injured))) continue;
           const distance = aim(p.x,p.z,1.1,3.3);
           if (distance === null) continue;
@@ -659,7 +713,7 @@ function presentTarget(target: InteractionTarget | null): void {
   const card=door && room?.closed.includes(door) && doorKey(door,!!room.extra);
   const locked=door && !monster && (room?.blocked.includes(door) || (card && !room?.cards.includes(card)));
   const prompt=target?.reachable && !locked && !(monster && room?.monsterStunned) &&
-    !(target.action==="Q" && room && room.monsterScareReadyIn>0) ? target : null;
+    !(target.action==="Q" && room && (room.blindIn || room.monsterScareReadyIn>0)) ? target : null;
   const key = prompt ? [prompt.id,prompt.action,prompt.label].join("|") : "";
   if (key === state.lastTargetKey) return;
   state.lastTargetKey = key;
@@ -694,6 +748,9 @@ export function useItem(item = state.selectedItem): void {
       break;
     case "tablet": toggleTablet(); break;
     case "adrenaline": if(me.doses && !room.adrenalineIn) net.adrenaline(); break;
+    case "flashbang":
+      if(me.flashbangs && !room.flareReadyIn && !me.carrying)socket.emit("action:flashbang");
+      break;
     case "flare": useFlare(); break;
     case "medkit": me.injured ? healSelf() : giveMedkit(); break;
   }
@@ -723,7 +780,24 @@ export function interact(): void {
   if (target?.action === "E") {
     if (!target.reachable && me.injured && me.medkits) return healSelf();
     if (!target.reachable) return;
+    if(target.job?.kind==="aed"){
+      socket.emit("aed:take",(r:ActionResult)=>{
+        if(!r.ok)hud.showToast(r.message??"Equipo ocupado.");
+        else playEffect("pickup");
+      });
+      return;
+    }
+    if(target.job?.kind==="revive"){
+      socket.emit("action:revive",target.job.target,(r:ActionResult)=>{
+        if(!r.ok)hud.showToast(r.message??"No se pudo reanimar.");
+      });
+      return;
+    }
     if(target.rescueId) return net.rescue(target.rescueId);
+    if(room.shift.outage && (target.kind==="panel" && powered(room.panel) ||
+       target.job?.kind==="extension" && ["keypad","console","clearance","pump","reactor"].includes(target.job.target))){
+      return hud.showToast("Sin corriente · "+Math.ceil(room.shift.outage/1000)+" s");
+    }
     if(target.job?.kind==="extension"){
       if(target.job.target==="reactor")return openProtocol(true);
       if(target.job.target==="clearance"){

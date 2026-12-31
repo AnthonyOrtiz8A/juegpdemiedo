@@ -22,18 +22,26 @@ export type HideKind = "bed" | "closet";
 export type ObstacleKind = "bed" | "gurney" | "cart" | "cabinet" | "bench" | "console" | "drawer" | "fixture" | "wall";
 export const ADRENALINE = { duration:15000, speed:1.25, reach:2.5, push:3.2 } as const;
 export type DrawerItem = "report-a" | "report-b" | "radio" | "medkit" | "flare";
-export type PickupKind = "black" | "fuse" | DrawerItem | ExtraCard | "adrenaline" | "battery" | Part | "tablet" | "blue" | "amber";
+export type PickupKind = "flashbang" | "black" | "fuse" | DrawerItem | ExtraCard | "adrenaline" | "battery" | Part | "tablet" | "blue" | "amber";
 
 export type Part = "lever" | "switch" | "cable";
 export const PICKUP_LABELS: Record<PickupKind,string> = {
   black:"Tarjeta negra", fuse:"Fusible industrial",
   "report-a":"Informe A", "report-b":"Informe B", radio:"Radio de voz",
   yellow:"Tarjeta amarilla", red:"Tarjeta roja", purple:"Tarjeta morada", white:"Tarjeta blanca",
-  adrenaline:"Adrenalina", blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", tablet:"Tableta",
+  adrenaline:"Adrenalina", blue:"Tarjeta azul", amber:"Tarjeta ámbar", battery:"Batería", medkit:"Botiquín", flare:"Bengala", flashbang:"Granada cegadora", tablet:"Tableta",
   lever:"Palanca", switch:"Switch", cable:"Rollo de cable"
 };
 export type Parts = Record<Part, number>;
 export const PARTS: Part[] = ["lever", "cable", "switch"];
+// Pared sur del pasillo, al fondo de la escalera de Taller.
+export const AED = {x:-27.5,z:10.13};
+export const AED_REACH=2.6, AED_STROKES=6, AED_MAX_FAILURES=4;
+export type AedView={mine:boolean;strokes:number;direction:number;failures:number};
+export const nearAed=(p:Point)=>Math.hypot(p.x-AED.x,p.z-AED.z)<=AED_REACH;
+export const AED_OUTAGE=30000;
+export const FLASH={flight:700,radius:9,blind:3000};
+export const isBody=(p:{role:string;caught:boolean;lives:number})=>p.role==="survivor" && p.caught && p.lives===0;
 export const PANEL = { x:-22.86, z:-24 };
 export const SCARE_MS = 1400;
 export const emptyParts = (): Parts => ({ lever: 0, cable: 0, switch: 0 });
@@ -218,7 +226,7 @@ export type Incident=typeof HAZARDS[number];
 export interface ShiftView {
   notes:string[]; reverse:boolean; searched:string[]; radio:boolean; exitIn:number;
   quiet:number; hushCooldown:number; trickCooldown:number;
-  blackout:number; darkX:number; darkZ:number; tipped:number[]; scratches:string[];
+  outage?:number; blackout:number; darkX:number; darkZ:number; tipped:number[]; scratches:string[];
   winded:boolean; holding:boolean; covered:boolean; chase:boolean; slowed:boolean;
 }
 export function generatorKey(notes:string[],reverse:boolean) {
@@ -435,6 +443,9 @@ export const PICKUP_SPAWNS: PickupSpawn[] = [
   { id:"lower-kit",kind:"medkit",x:-30,z:-32 },
   { id: "cell-e", kind: "battery", x: -7, z: -5.6 },
   { id: "kit-e", kind: "medkit", x: 7, z: -33 },
+  { id:"flash-a",kind:"flashbang",x:-24,z:-30 },
+  { id:"flash-b",kind:"flashbang",x:0,z:-37 },
+  { id:"flash-c",kind:"flashbang",x:25,z:-11 },
   { id: "flare-d", kind: "flare", x: -10, z: -43.5 },
   { id: "cell-a", kind: "battery", x: -10.8, z: 4.95 },
   { id: "cell-b", kind: "battery", x: 10.5, z: -6.0 },

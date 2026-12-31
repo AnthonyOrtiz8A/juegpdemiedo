@@ -216,7 +216,7 @@ export function syncShift(){
     !monster && ex && ex.drainIn>0 && zone(state.pos.x)===BIO?"DRENANDO · "+Math.ceil(ex.drainIn/1000)+" s":
     flight>0?"HELICÓPTERO · "+Math.ceil(flight/1000)+" s":s.exitIn>0?"EVACUACIÓN · "+Math.ceil(s.exitIn/1000)+" s":s.holding?"SIN RESPIRAR":
     monster && s.quiet?"ACECHO · "+Math.ceil(s.quiet/1000)+" s":monster && s.slowed?"RALENTIZADO":
-    s.covered?"SIN CORRIENTE":"";
+    s.outage?"APAGÓN · "+Math.ceil(s.outage/1000)+" s":s.covered?"SIN CORRIENTE":"";
   setText($("#warning"),status);
   $("#warning").hidden=!status;
 }

@@ -261,7 +261,8 @@ export function updateStatus(me: PlayerView, room: RoomView): void {
   const carrier = carriedById ? room.players.find((player) => player.id === carriedById) : undefined;
   const carried = carryingId ? room.players.find((player) => player.id === carryingId) : undefined;
   let status = "";
-  if (me.caught) status = "SIN VIDAS · ESPERA A QUE TERMINE LA PARTIDA";
+  if (me.caught) status = me.lives===0?"SIN VIDAS · PUEDEN REANIMARTE EN EL SÓTANO":"A SALVO EN URGENCIAS";
+  else if (carried?.caught) status = "DESFIBRILADOR · SÓTANO −1 · AL FONDO DE TALLER";
   else if (me.safe) status = "REAPARICIÓN SEGURA · EL MONSTRUO NO PUEDE ASUSTARTE";
   else if (me.hidden) status = me.hideKind === "bed" ? "ESCONDIDO BAJO LA CAMA · E PARA SALIR" : "ESCONDIDO EN EL ARMARIO · E PARA SALIR";
   else if (me.carriedBy) status = `${carrier?.name ?? "Alguien"} TE ESTÁ LLEVANDO · ESPERA`;
@@ -295,7 +296,7 @@ export function updateInteractionPrompt(target: InteractionTarget | null): void 
   if (target) {
     const hint = pad.active
       ? (pad.playStation ? {SPACE:"✕",Q:"R2",E:"□"} : {SPACE:"A",Q:"RT",E:"X"})[target.action]
-      : isTouch ? ({ SPACE: "↑", Q: "ATAQUE", E: "MANO" } as const)[target.action] : target.action === "SPACE" ? "ESPACIO" : target.action === "Q" ? "Q" : "E";
+      : isTouch ? ({ SPACE: "↑", Q: "ATAQUE", E: "MANO" } as const)[target.action] : target.id.startsWith("aed") || target.job?.kind==="revive" ? "CLIC / E" : target.action === "SPACE" ? "ESPACIO" : target.action === "Q" ? "Q" : "E";
     setText($("#interaction-key"),hint);
     setText($("#interaction-label"), target.label);
   }
@@ -354,14 +355,14 @@ export function updateInventory(me: PlayerView, room: RoomView, friend: boolean)
     const pressed = String(id === selected);
     if (slot.getAttribute("aria-pressed") !== pressed) slot.setAttribute("aria-pressed", pressed);
     setText($("#slot-" + id + " kbd"), String(index + 1));
-    const count = id === "adrenaline" ? me.doses : id === "flare" ? me.flares : id === "medkit" ? me.medkits : 0;
+    const count = id === "adrenaline" ? me.doses : id === "flashbang" ? me.flashbangs : id === "flare" ? me.flares : id === "medkit" ? me.medkits : 0;
     setText($("#slot-" + id + " b"), count ? "×" + count : "");
   }
   $("#slot-flashlight").classList.toggle("lit", state.flashlightOn && me.battery > 0 && !room.flashlightDisabled && !me.hidden && !me.activity);
   const action = itemAction(selected, me, state.flashlightOn, room.flashlightDisabled, friend);
   const free = !me.activity && !me.caught && !me.respawning && !me.carriedBy && (!me.hidden || selected === "tablet") &&
     !state.tabletOpen && !state.paused && !state.vault;
-  const cooldown = selected === "adrenaline" ? room.adrenalineIn ?? 0 : selected === "flare" ? room.flareReadyIn : 0;
+  const cooldown = selected === "adrenaline" ? room.adrenalineIn ?? 0 : selected === "flare" || selected==="flashbang" ? room.flareReadyIn : 0;
   control("use", free && action.enabled, cooldown, selected==="adrenaline" ? ADRENALINE.duration : 4000, action.name);
   const title = items[selected].name + " · " + action.name;
   if ($("#use-button").title !== title) $("#use-button").title = title;
@@ -391,7 +392,7 @@ export function updateControls(me: PlayerView, room: RoomView, canJump: boolean)
     const gate=room.gateHits!==undefined;
     setText($("#objective"),gate ? "ROMPE LA COMPUERTA · "+room.gateHits+"/"+GATE_HITS : room.rageIn ? "FURIA · "+Math.ceil(room.rageIn/1000)+" s" :
       alert && !room.rageUsed ? "FURIA DISPONIBLE" : "IMPIDE LA HUIDA");
-    control("scare",ready && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,gate?GATE_HIT_MS:SCARE_COOLDOWN,gate?"Golpear":controlNames.scare);
+    control("scare",ready && !room.blindIn && !!target?.reachable && target.action==="Q",room.monsterScareReadyIn,gate?GATE_HIT_MS:SCARE_COOLDOWN,gate?"Golpear":controlNames.scare);
     control("jam",free && !room.pushed && !room.flareActive,room.monsterJamReadyIn,JAM_COOLDOWN);
   } else {
     const team = !room.practice && room.players.length >= 3;
